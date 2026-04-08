@@ -10,12 +10,17 @@ import { mapFontSizeToToken, mapTextStyleName, inferButtonStyle } from "../parse
 import { resolveLayoutType, resolveSpacing, isButtonFrame, hasImageFill } from "../parser/LayoutResolver";
 import { parseFigmaNode } from "../parser/FigmaNodeParser";
 import type { DSLStackNode, DSLTextNode, DSLImageNode, DSLButtonNode } from "../types/dsl.types";
-import { collectIconNodes } from "../bootstrap/IconExtractor";
+import {
+  applyIconFileNameShortening,
+  collectIconNodes,
+  stripSharedLeadingTokens,
+} from "../bootstrap/IconExtractor";
 import { matchesAppIconLayer } from "../bootstrap/AppStoreIconExtractor";
 import { parseFigmaFileKey, parseNodeIdFromFigmaUrl } from "../figmaFileKey";
 import {
   matchesVersionPrefix,
   findIllustrationLayer,
+  matchesIllustrationLikeName,
 } from "../bootstrap/ScreenImagesExtractor";
 import type { FigmaNode } from "../types/figma.types";
 
@@ -246,6 +251,28 @@ const illTree: FigmaNode = {
 const ill = findIllustrationLayer(illTree);
 expectTrue("findIllustrationLayer nested", ill?.id === "x:2");
 
+const imageTree: FigmaNode = {
+  id: "y:1",
+  name: "0.1.2",
+  type: "FRAME",
+  children: [{ id: "y:2", name: "image", type: "GROUP", children: [] }],
+};
+const illImage = findIllustrationLayer(imageTree);
+expectTrue("findIllustrationLayer names image", illImage?.id === "y:2");
+
+expectTrue(
+  "matchesIllustrationLikeName Image",
+  matchesIllustrationLikeName("Image")
+);
+expectTrue(
+  "matchesIllustrationLikeName img",
+  matchesIllustrationLikeName("img")
+);
+expectTrue(
+  "matchesIllustrationLikeName rejects foo",
+  !matchesIllustrationLikeName("foo")
+);
+
 // ── figmaFileKey ──────────────────────────────
 console.log("\n── figmaFileKey ──────────────────────────────");
 
@@ -396,6 +423,35 @@ expect(
   "emoji-only name → fileName from node id",
   emojiIcon.length === 1 && emojiIcon[0].fileName === "node_5_99",
   true
+);
+
+expect(
+  "stripSharedLeadingTokens removes shared ic_ prefix",
+  stripSharedLeadingTokens(["ic_home", "ic_star", "ic_settings"]).join(","),
+  "home,star,settings"
+);
+
+expect(
+  "stripSharedLeadingTokens single name unchanged",
+  stripSharedLeadingTokens(["ic_only"]).join(","),
+  "ic_only"
+);
+
+expect(
+  "stripSharedLeadingTokens stops when one name has no more shared token",
+  stripSharedLeadingTokens(["ic_home", "ic"]).join(","),
+  "ic_home,ic"
+);
+
+const collisionIcons = [
+  { nodeId: "9:1", figmaName: "IC / A", fileName: "ic_a" },
+  { nodeId: "9:2", figmaName: "IC / A alt", fileName: "ic_a" },
+];
+applyIconFileNameShortening(collisionIcons);
+expect(
+  "applyIconFileNameShortening strips prefix then dedupes",
+  collisionIcons.map((i) => i.fileName).sort().join(","),
+  "a,a_2"
 );
 
 // ── Summary ──────────────────────────────────

@@ -38,6 +38,53 @@ function fileNameForIcon(nodeId: string, figmaName: string): string {
   return `node_${nodeId.replace(/:/g, "_")}`;
 }
 
+export function stripSharedLeadingTokens(fileNames: string[]): string[] {
+  const tokenized = fileNames.map((n) => n.split("_").filter(Boolean));
+  if (tokenized.length < 2) return [...fileNames];
+
+  let lists = tokenized.map((t) => [...t]);
+  while (true) {
+    if (lists.some((t) => t.length < 2)) break;
+    const head = lists[0][0];
+    if (!lists.every((t) => t[0] === head)) break;
+    lists = lists.map((t) => t.slice(1));
+  }
+
+  return lists.map((t, i) => (t.length > 0 ? t.join("_") : fileNames[i]));
+}
+
+function dedupeIconFileNames(icons: IconInfo[]): void {
+  const countByName = new Map<string, number>();
+  for (const icon of icons) {
+    const n = countByName.get(icon.fileName) ?? 0;
+    countByName.set(icon.fileName, n + 1);
+  }
+
+  const used = new Map<string, number>();
+  for (const icon of icons) {
+    const base = icon.fileName;
+    const total = countByName.get(base) ?? 1;
+    if (total <= 1) continue;
+
+    const seq = (used.get(base) ?? 0) + 1;
+    used.set(base, seq);
+    if (seq > 1) {
+      icon.fileName = `${base}_${seq}`;
+    }
+  }
+}
+
+export function applyIconFileNameShortening(icons: IconInfo[]): void {
+  if (icons.length < 2) return;
+
+  const originals = icons.map((i) => i.fileName);
+  const stripped = stripSharedLeadingTokens(originals);
+  for (let i = 0; i < icons.length; i++) {
+    icons[i].fileName = stripped[i];
+  }
+  dedupeIconFileNames(icons);
+}
+
 // ── Сбор нод иконок ───────────────────────────
 // Сначала прямые дети секции Icons; если пусто — группа с именем «icons»
 // (часто Icons → Group «icons» → сами иконки) или та же группа на уровень глубже
@@ -294,6 +341,7 @@ export async function extractAndExportIcons(
 
   // 3. Собрать ноды
   const icons = collectIconNodes(iconsSection);
+  applyIconFileNameShortening(icons);
   console.log(`  🔍 Найдено иконок: ${icons.length}`);
 
   if (icons.length === 0) {

@@ -60,18 +60,40 @@ function findFrameByPrefix(root: FigmaNode, prefix: string): FigmaNode | null {
   return findFrameByPrefixWithContext(root, prefix)?.node ?? null;
 }
 
+export function matchesIllustrationLikeName(figmaName: string): boolean {
+  return (
+    matchesIllustrationPrimary(figmaName) ||
+    matchesIllustrationFallback(figmaName)
+  );
+}
+
+function matchesIllustrationPrimary(figmaName: string): boolean {
+  return normSeg(figmaName).includes("illustration");
+}
+
+function matchesIllustrationFallback(figmaName: string): boolean {
+  const n = normSeg(figmaName);
+  if (n === "image" || n === "img") return true;
+  return false;
+}
+
 export function findIllustrationLayer(frame: FigmaNode): FigmaNode | null {
-  const hint = "illustration";
-  function dfs(n: FigmaNode): FigmaNode | null {
+  function dfs(n: FigmaNode, onlyIllustrationWord: boolean): FigmaNode | null {
     if (n.visible === false) return null;
-    if (normSeg(n.name).includes(hint)) return n;
+    const ok = onlyIllustrationWord
+      ? matchesIllustrationPrimary(n.name)
+      : matchesIllustrationFallback(n.name);
+    if (ok) return n;
     for (const c of n.children ?? []) {
-      const found = dfs(c);
+      const found = dfs(c, onlyIllustrationWord);
       if (found) return found;
     }
     return null;
   }
-  return dfs(frame);
+
+  const primary = dfs(frame, true);
+  if (primary) return primary;
+  return dfs(frame, false);
 }
 
 function collectPaywallNamedFramesWithIllustration(
@@ -137,7 +159,9 @@ export function resolveMainDesignScreenImages(
     }
     const ill = findIllustrationLayer(fr);
     if (!ill) {
-      console.warn(`  ⚠️  В ${prefix} нет illustration (${asset})`);
+      console.warn(
+        `  ⚠️  В ${prefix} нет слоя illustration / image / img (${asset})`
+      );
       continue;
     }
     out.push({
@@ -157,7 +181,9 @@ export function resolveMainDesignScreenImages(
         sourceLabel: `${pwsFr.name} → ${ill.name}`,
       });
     } else {
-      console.warn("  ⚠️  В 0.1.5 нет illustration (pws)");
+      console.warn(
+        "  ⚠️  В 0.1.5 нет слоя illustration / image / img (pws)"
+      );
     }
   } else {
     console.warn("  ⚠️  Не найден слой 0.1.5 (paywall)");
@@ -172,15 +198,21 @@ export function resolveMainDesignScreenImages(
   );
   const pwlFrame = ipadFirst ?? pwlCandidates[0];
   if (pwlFrame) {
-    const ill = findIllustrationLayer(pwlFrame)!;
-    out.push({
-      assetName: "pwl",
-      node: ill,
-      sourceLabel: `${pwlFrame.name} → ${ill.name}`,
-    });
+    const ill = findIllustrationLayer(pwlFrame);
+    if (ill) {
+      out.push({
+        assetName: "pwl",
+        node: ill,
+        sourceLabel: `${pwlFrame.name} → ${ill.name}`,
+      });
+    } else {
+      console.warn(
+        "  ⚠️  В paywall для pwl нет слоя illustration / image / img"
+      );
+    }
   } else {
     console.warn(
-      "  ⚠️  Нет слоя с «paywall» в имени (кроме 0.1.5) и с illustration (pwl)"
+      "  ⚠️  Нет paywall-слоя (кроме 0.1.5) с дочерним illustration / image / img (pwl)"
     );
   }
 
