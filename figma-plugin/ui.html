@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      font-size: 13px;
+      background: #1e1e1e;
+      color: #e0e0e0;
+      padding: 16px;
+    }
+
+    h2 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: #888;
+      margin-bottom: 20px;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    label {
+      display: block;
+      font-size: 11px;
+      color: #aaa;
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    input, textarea {
+      width: 100%;
+      background: #2c2c2c;
+      border: 1px solid #3a3a3a;
+      border-radius: 6px;
+      color: #e0e0e0;
+      font-size: 13px;
+      padding: 8px 10px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    input:focus, textarea:focus {
+      border-color: #18a0fb;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 70px;
+      font-family: "Menlo", "Monaco", monospace;
+      font-size: 12px;
+    }
+
+    .hint {
+      font-size: 11px;
+      color: #666;
+      margin-top: 4px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+      margin-bottom: 8px;
+    }
+
+    .btn:hover { opacity: 0.88; }
+    .btn:active { opacity: 0.75; }
+    .btn:disabled { opacity: 0.4; cursor: default; }
+
+    .btn-primary {
+      background: #18a0fb;
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: #2c2c2c;
+      color: #aaa;
+      border: 1px solid #3a3a3a;
+      font-size: 12px;
+      padding: 8px;
+    }
+
+    .log {
+      margin-top: 14px;
+      background: #141414;
+      border: 1px solid #2a2a2a;
+      border-radius: 6px;
+      padding: 10px;
+      font-family: "Menlo", "Monaco", monospace;
+      font-size: 11px;
+      color: #aaa;
+      min-height: 80px;
+      max-height: 140px;
+      overflow-y: auto;
+      line-height: 1.6;
+    }
+
+    .log-line { margin-bottom: 2px; }
+    .log-line.success { color: #4ade80; }
+    .log-line.error   { color: #f87171; }
+    .log-line.info    { color: #60a5fa; }
+
+    .divider {
+      border: none;
+      border-top: 1px solid #2a2a2a;
+      margin: 16px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>DSL Exporter</h2>
+  <p class="subtitle">Экспорт цветов, типографики и иконок из UI Kit</p>
+
+  <div class="field">
+    <label>Color Prefixes (whitelist)</label>
+    <textarea id="colorPrefixes" placeholder="accent/&#10;bg/&#10;fill/&#10;text and icons/"></textarea>
+    <p class="hint">По одному на строку. Пусто = все цвета.</p>
+  </div>
+
+  <div class="field">
+    <label>Icons Section Name</label>
+    <input id="iconsSectionName" type="text" value="Icons" />
+    <p class="hint">Имя секции с иконками на странице UI Kit</p>
+  </div>
+
+  <hr class="divider" />
+
+  <button class="btn btn-primary" id="btnExport">⬇ Export figma-export.json</button>
+  <button class="btn btn-secondary" id="btnClose">Закрыть</button>
+
+  <div class="log" id="log">
+    <div class="log-line info">Готов к экспорту...</div>
+  </div>
+
+  <script>
+    const btnExport = document.getElementById("btnExport");
+    const btnClose  = document.getElementById("btnClose");
+    const log       = document.getElementById("log");
+
+    function addLog(text, type = "") {
+      const line = document.createElement("div");
+      line.className = "log-line " + type;
+      line.textContent = text;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function clearLog() {
+      log.innerHTML = "";
+    }
+
+    btnExport.addEventListener("click", () => {
+      clearLog();
+      btnExport.disabled = true;
+      btnExport.textContent = "Экспортируем...";
+
+      const prefixesRaw = document.getElementById("colorPrefixes").value;
+      const colorPrefixes = prefixesRaw
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const iconsSectionName = document.getElementById("iconsSectionName").value.trim() || "Icons";
+
+      addLog("🚀 Запускаем экспорт...", "info");
+
+      parent.postMessage({
+        pluginMessage: { type: "export", colorPrefixes, iconsSectionName }
+      }, "*");
+    });
+
+    btnClose.addEventListener("click", () => {
+      parent.postMessage({ pluginMessage: { type: "close" } }, "*");
+    });
+
+    window.onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+
+      if (msg.type === "done") {
+        const { data } = msg;
+        const { meta } = data;
+
+        addLog(`✅ Цвета: ${meta.colorsCount}`, "success");
+        addLog(`✅ Шрифты: ${meta.typographyCount}`, "success");
+
+        if (meta.iconsError) {
+          addLog(`⚠️ Иконки: ${meta.iconsError}`, "error");
+        } else {
+          addLog(`✅ Иконки: ${meta.iconsCount}`, "success");
+        }
+
+        addLog(`✅ Иллюстрации: ${meta.illustrationsCount}`, "success");
+        addLog("💾 Скачиваем файл...", "info");
+
+        // Скачать JSON
+        const json = JSON.stringify(data, null, 2);
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "figma-export.json";
+        a.click();
+        URL.revokeObjectURL(url);
+
+        addLog("✨ Готово! Файл сохранён.", "success");
+        btnExport.disabled = false;
+        btnExport.textContent = "⬇ Export figma-export.json";
+      }
+
+      if (msg.type === "error") {
+        addLog("❌ Ошибка: " + msg.message, "error");
+        btnExport.disabled = false;
+        btnExport.textContent = "⬇ Export figma-export.json";
+      }
+    };
+  </script>
+</body>
+</html>

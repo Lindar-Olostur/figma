@@ -1,0 +1,16 @@
+{
+  "name": "figma-dsl-parser",
+  "version": "1.0.0",
+  "description": "Figma → UI DSL pipeline",
+  "private": true,
+  "scripts": {
+    "run": "npx ts-node src/run.ts",
+    "test": "npx ts-node src/tests/pipeline.test.ts",
+    "bootstrap": "npx ts-node src/bootstrap.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.5"
+  }
+}
