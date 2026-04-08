@@ -1,7 +1,14 @@
-import { CONFIG } from "./config";
+import { CONFIG, reloadConfig } from "./config";
+import {
+  runInteractiveSetup,
+  wantsConfigureOnly,
+  wantsInteractiveSetup,
+} from "./interactiveSetup";
 import { extractColors, groupColorsBySection } from "./bootstrap/ColorExtractor";
 import { extractTypography, getUniqueFontFamilies } from "./bootstrap/TypographyExtractor";
 import { extractAndExportIcons } from "./bootstrap/IconExtractor";
+import { extractAndExportAppStoreIcon } from "./bootstrap/AppStoreIconExtractor";
+import { extractAndExportScreenImages } from "./bootstrap/ScreenImagesExtractor";
 import { exportColorsToXcassets, generateSwiftColorExtension } from "./exporters/XcassetsExporter";
 import { generateSwiftFontExtension } from "./exporters/SwiftTypographyExporter";
 import type { FigmaFileResponse } from "./types/figma.types";
@@ -102,17 +109,97 @@ async function bootstrapIcons(file: FigmaFileResponse): Promise<void> {
   }
 }
 
+async function bootstrapAppIcon(file: FigmaFileResponse): Promise<void> {
+  console.log("\n📱 App Store icon (1024×1024 JPEG)...");
+
+  try {
+    const result = await extractAndExportAppStoreIcon(
+      file,
+      CONFIG.figmaToken,
+      CONFIG.fileKey,
+      CONFIG.xcassetsPath,
+      CONFIG.appIconLayerName
+    );
+
+    if (!result.ok) {
+      console.warn(`  ⚠️  ${result.error}`);
+      return;
+    }
+
+    console.log(`  ✅ Слой: «${result.nodeName}»`);
+    console.log(`  ✅ scale=${result.scale?.toFixed(4)} → ${CONFIG.xcassetsPath}/AppIcon.appiconset/1024.jpeg`);
+  } catch (err) {
+    console.error(`  ❌ App icon failed: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+async function bootstrapScreenImages(file: FigmaFileResponse): Promise<void> {
+  console.log("\n🖼️  Main design — большие изображения (PNG @2x → Images)...");
+
+  try {
+    const result = await extractAndExportScreenImages(
+      file,
+      CONFIG.figmaToken,
+      CONFIG.fileKey,
+      CONFIG.xcassetsPath,
+      CONFIG.screenImagesPngScale
+    );
+    console.log(`\n  ✅ Images: ${result.downloaded}/${result.total}`);
+    if (result.failed.length > 0) {
+      for (const f of result.failed) {
+        console.warn(`  ⚠️  ${f.assetName}: ${f.error}`);
+      }
+    }
+  } catch (err) {
+    console.error(
+      `  ❌ Screen images failed: ${err instanceof Error ? err.message : err}`
+    );
+  }
+}
+
 // ── Main ──────────────────────────────────────
 
 async function main(): Promise<void> {
   console.log("🚀 Figma Bootstrap — Phase 0\n");
 
-  if (!CONFIG.figmaToken) {
-    console.error("❌ figmaToken не задан в figma.config.json");
+  if (wantsConfigureOnly()) {
+    if (!process.stdin.isTTY) {
+      console.error("❌ --configure-only нужен интерактивный терминал.");
+      process.exit(1);
+    }
+    await runInteractiveSetup({ force: true });
+    process.exit(0);
+  }
+
+  const incomplete = !CONFIG.figmaToken || !CONFIG.fileKey;
+  if (incomplete && !process.stdin.isTTY) {
+    console.error(
+      "❌ Нет figmaToken или fileKey, stdin не интерактивный.\n" +
+        "   Укажи их в figma.config.json или через FIGMA_TOKEN и FIGMA_FILE_KEY,\n" +
+        "   либо запусти: npm run bootstrap (в терминале с TTY)."
+    );
     process.exit(1);
   }
-  if (!CONFIG.fileKey) {
-    console.error("❌ fileKey не задан в figma.config.json");
+
+  if (wantsInteractiveSetup() && !process.stdin.isTTY) {
+    console.error("❌ --interactive / -i нужен интерактивный терминал.");
+    process.exit(1);
+  }
+
+  if (incomplete || wantsInteractiveSetup()) {
+    try {
+      await runInteractiveSetup({ force: wantsInteractiveSetup() });
+    } catch (err) {
+      console.error(
+        `❌ ${err instanceof Error ? err.message : String(err)}`
+      );
+      process.exit(1);
+    }
+    reloadConfig();
+  }
+
+  if (!CONFIG.figmaToken || !CONFIG.fileKey) {
+    console.error("❌ Нужны figmaToken и fileKey (мастер или figma.config.json).");
     process.exit(1);
   }
 
@@ -123,6 +210,8 @@ async function main(): Promise<void> {
   await bootstrapColors(file);
   await bootstrapTypography(file);
   await bootstrapIcons(file);
+  await bootstrapAppIcon(file);
+  await bootstrapScreenImages(file);
 
   console.log("\n✨ Bootstrap complete!");
 }

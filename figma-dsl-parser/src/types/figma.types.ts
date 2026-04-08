@@ -6,6 +6,7 @@
 export type FigmaNodeType =
   | "DOCUMENT"
   | "CANVAS"
+  | "SECTION"
   | "FRAME"
   | "GROUP"
   | "TEXT"

@@ -32,24 +32,50 @@ function toFileName(figmaName: string): string {
     .replace(/[^a-z0-9_]/g, ""); // убираем спецсимволы
 }
 
+function fileNameForIcon(nodeId: string, figmaName: string): string {
+  const base = toFileName(figmaName);
+  if (base) return base;
+  return `node_${nodeId.replace(/:/g, "_")}`;
+}
+
 // ── Сбор нод иконок ───────────────────────────
-// Берём прямых детей секции Icons.
-// Каждый ребёнок = одна иконка (FRAME, COMPONENT или VECTOR).
+// Сначала прямые дети секции Icons; если пусто — группа с именем «icons»
+// (часто Icons → Group «icons» → сами иконки) или та же группа на уровень глубже
+// (например SECTION → Group «icons»).
 
 const ICON_NODE_TYPES = new Set(["FRAME", "COMPONENT", "INSTANCE", "VECTOR", "GROUP"]);
 
-function collectIconNodes(sectionNode: FigmaNode): IconInfo[] {
-  const icons: IconInfo[] = [];
-  const seenNames = new Set<string>();
+const ICON_WRAPPER_TYPES = new Set(["GROUP", "FRAME", "SECTION", "COMPONENT_SET"]);
 
-  for (const child of sectionNode.children ?? []) {
+const ICON_CONTAINER_TYPES = new Set(["GROUP", "FRAME", "SECTION", "COMPONENT_SET"]);
+
+const MAX_ICON_TREE_DEPTH = 12;
+
+function normalizeIconsGroupName(name: string): string {
+  return name.toLowerCase().replace(/[\s_\-]/g, "");
+}
+
+function isNamedIconsWrapper(node: FigmaNode): boolean {
+  if (!ICON_WRAPPER_TYPES.has(node.type)) return false;
+  return normalizeIconsGroupName(node.name) === "icons";
+}
+
+function isDescendableIconContainer(type: string): boolean {
+  return ICON_CONTAINER_TYPES.has(type);
+}
+
+function appendIconsFromDirectChildren(
+  parent: FigmaNode,
+  icons: IconInfo[],
+  seenNames: Set<string>
+): void {
+  for (const child of parent.children ?? []) {
     if (!ICON_NODE_TYPES.has(child.type)) continue;
     if (child.visible === false) continue;
+    if (isNamedIconsWrapper(child)) continue;
 
-    const fileName = toFileName(child.name);
-    if (!fileName) continue;
+    const fileName = fileNameForIcon(child.id, child.name);
 
-    // Дедупликация по имени файла
     if (seenNames.has(fileName)) continue;
     seenNames.add(fileName);
 
@@ -59,6 +85,66 @@ function collectIconNodes(sectionNode: FigmaNode): IconInfo[] {
       fileName,
     });
   }
+}
+
+function collectIconsDeep(
+  node: FigmaNode,
+  depth: number,
+  icons: IconInfo[],
+  seenNames: Set<string>
+): void {
+  if (depth > MAX_ICON_TREE_DEPTH) return;
+
+  const visibleChildren = (node.children ?? []).filter((c) => c.visible !== false);
+
+  if (
+    visibleChildren.length === 1 &&
+    isDescendableIconContainer(visibleChildren[0].type)
+  ) {
+    collectIconsDeep(visibleChildren[0], depth + 1, icons, seenNames);
+    if (icons.length > 0) return;
+  }
+
+  appendIconsFromDirectChildren(node, icons, seenNames);
+  if (icons.length > 0) return;
+
+  for (const child of visibleChildren) {
+    if (!isDescendableIconContainer(child.type)) continue;
+    collectIconsDeep(child, depth + 1, icons, seenNames);
+  }
+}
+
+function appendFromNamedIconsGroups(
+  container: FigmaNode,
+  icons: IconInfo[],
+  seenNames: Set<string>
+): void {
+  for (const child of container.children ?? []) {
+    if (child.visible === false) continue;
+    if (!ICON_WRAPPER_TYPES.has(child.type)) continue;
+    if (normalizeIconsGroupName(child.name) !== "icons") continue;
+    appendIconsFromDirectChildren(child, icons, seenNames);
+  }
+}
+
+export function collectIconNodes(sectionNode: FigmaNode): IconInfo[] {
+  const icons: IconInfo[] = [];
+  const seenNames = new Set<string>();
+
+  appendIconsFromDirectChildren(sectionNode, icons, seenNames);
+  if (icons.length > 0) return icons;
+
+  appendFromNamedIconsGroups(sectionNode, icons, seenNames);
+  if (icons.length > 0) return icons;
+
+  for (const child of sectionNode.children ?? []) {
+    if (child.visible === false) continue;
+    if (!ICON_WRAPPER_TYPES.has(child.type)) continue;
+    appendFromNamedIconsGroups(child, icons, seenNames);
+  }
+  if (icons.length > 0) return icons;
+
+  collectIconsDeep(sectionNode, 0, icons, seenNames);
 
   return icons;
 }
@@ -210,7 +296,19 @@ export async function extractAndExportIcons(
   const icons = collectIconNodes(iconsSection);
   console.log(`  🔍 Найдено иконок: ${icons.length}`);
 
-  if (icons.length === 0) return { total: 0, downloaded: 0, failed: [] };
+  if (icons.length === 0) {
+    const kids = iconsSection.children ?? [];
+    if (kids.length === 0) {
+      console.log(
+        "  ⚠️  В ответе API у секции нет children — проверь файл в Figma или запроси узлы отдельно."
+      );
+    } else {
+      console.log(
+        `  ⚠️  Дети секции (type + name): ${kids.map((c) => `${c.type} «${c.name}»`).join("; ")}`
+      );
+    }
+    return { total: 0, downloaded: 0, failed: [] };
+  }
 
   // 4. Получить URLs от Figma
   console.log(`  ⬇️  Запрашиваем URLs (${format.toUpperCase()} @${scale}x)...`);

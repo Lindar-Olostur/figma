@@ -10,6 +10,14 @@ import { mapFontSizeToToken, mapTextStyleName, inferButtonStyle } from "../parse
 import { resolveLayoutType, resolveSpacing, isButtonFrame, hasImageFill } from "../parser/LayoutResolver";
 import { parseFigmaNode } from "../parser/FigmaNodeParser";
 import type { DSLStackNode, DSLTextNode, DSLImageNode, DSLButtonNode } from "../types/dsl.types";
+import { collectIconNodes } from "../bootstrap/IconExtractor";
+import { matchesAppIconLayer } from "../bootstrap/AppStoreIconExtractor";
+import { parseFigmaFileKey, parseNodeIdFromFigmaUrl } from "../figmaFileKey";
+import {
+  matchesVersionPrefix,
+  findIllustrationLayer,
+} from "../bootstrap/ScreenImagesExtractor";
+import type { FigmaNode } from "../types/figma.types";
 
 // ── Minimal test harness ──────────────────────
 
@@ -168,7 +176,7 @@ if (result.success) {
 
   const subtitleNode = headerStack?.children[1] as DSLTextNode | undefined;
   expect("subtitle text value", subtitleNode?.value, "Sign in to continue");
-  expect("subtitle style → body", subtitleNode?.style, "body");
+  expect("subtitle style → callout (16pt in mock)", subtitleNode?.style, "callout");
 
   // Find primary button
   const buttonNode = root.children.find((c) => c.type === "Button") as DSLButtonNode | undefined;
@@ -214,6 +222,181 @@ if (run1.success && run2.success) {
     JSON.stringify(normalize(run2.dsl))
   );
 }
+
+// ── ScreenImagesExtractor ────────────────────
+console.log("\n── ScreenImagesExtractor ────────────────────");
+
+expectTrue("matchesVersionPrefix 0.1.1 exact", matchesVersionPrefix("0.1.1", "0.1.1"));
+expectTrue(
+  "matchesVersionPrefix 0.1.1 prefix with suffix",
+  matchesVersionPrefix("0.1.1 Splash", "0.1.1")
+);
+expectTrue(
+  "matchesVersionPrefix rejects 0.1.10 as 0.1.1",
+  !matchesVersionPrefix("0.1.10", "0.1.1")
+);
+const illTree: FigmaNode = {
+  id: "x:1",
+  name: "Screen",
+  type: "FRAME",
+  children: [
+    { id: "x:2", name: "illustration", type: "GROUP", children: [] },
+  ],
+};
+const ill = findIllustrationLayer(illTree);
+expectTrue("findIllustrationLayer nested", ill?.id === "x:2");
+
+// ── figmaFileKey ──────────────────────────────
+console.log("\n── figmaFileKey ──────────────────────────────");
+
+expect(
+  "parse file key from /design/ URL",
+  parseFigmaFileKey(
+    "https://www.figma.com/design/MLciSB0UUhP4JKE9nKiJd7/CashMate"
+  ),
+  "MLciSB0UUhP4JKE9nKiJd7"
+);
+expect(
+  "parse file key raw",
+  parseFigmaFileKey("AbCdEfGhIjKlMnOpQrStUv"),
+  "AbCdEfGhIjKlMnOpQrStUv"
+);
+expect(
+  "parse node-id with hyphen",
+  parseNodeIdFromFigmaUrl(
+    "https://www.figma.com/design/x/y?node-id=4001-642"
+  ),
+  "4001:642"
+);
+expect(
+  "parse node-id encoded",
+  parseNodeIdFromFigmaUrl(
+    "https://www.figma.com/design/x/y?node-id=4001%3A642"
+  ),
+  "4001:642"
+);
+
+// ── AppStoreIconExtractor ─────────────────────
+console.log("\n── AppStoreIconExtractor ─────────────────────");
+
+expectTrue(
+  "matchesAppIconLayer exact",
+  matchesAppIconLayer("App Icon without alpha", "app icon without alpha")
+);
+expectTrue(
+  "matchesAppIconLayer with extra text",
+  matchesAppIconLayer("Cover / App Icon without alpha", "app icon without alpha")
+);
+
+// ── IconExtractor ─────────────────────────────
+console.log("\n── IconExtractor ────────────────────────────");
+
+const iconsSectionFlat: FigmaNode = {
+  id: "1:1",
+  name: "Icons",
+  type: "FRAME",
+  children: [
+    { id: "1:2", name: "Home", type: "COMPONENT" },
+    { id: "1:3", name: "Settings", type: "FRAME" },
+  ],
+};
+
+const iconsSectionNested: FigmaNode = {
+  id: "2:1",
+  name: "Icons",
+  type: "FRAME",
+  children: [
+    {
+      id: "2:2",
+      name: "icons",
+      type: "GROUP",
+      children: [
+        { id: "2:10", name: "star", type: "VECTOR" },
+        { id: "2:11", name: "heart", type: "VECTOR" },
+      ],
+    },
+  ],
+};
+
+const iconsSectionSectionWrap: FigmaNode = {
+  id: "3:1",
+  name: "Icons",
+  type: "FRAME",
+  children: [
+    {
+      id: "3:2",
+      name: "Library",
+      type: "SECTION",
+      children: [
+        {
+          id: "3:3",
+          name: "Icons",
+          type: "GROUP",
+          children: [{ id: "3:10", name: "check", type: "COMPONENT" }],
+        },
+      ],
+    },
+  ],
+};
+
+const flat = collectIconNodes(iconsSectionFlat);
+expect(
+  "flat Icons: direct children",
+  flat.map((i) => i.nodeId).sort(),
+  ["1:2", "1:3"]
+);
+
+const nested = collectIconNodes(iconsSectionNested);
+expect(
+  "nested Icons → group icons",
+  nested.map((i) => i.fileName).sort(),
+  ["heart", "star"]
+);
+
+const wrapped = collectIconNodes(iconsSectionSectionWrap);
+expect(
+  "Icons → wrapper → group named Icons normalizes to icons",
+  wrapped.map((i) => i.nodeId),
+  ["3:10"]
+);
+
+const iconsSectionComponentSet: FigmaNode = {
+  id: "4:1",
+  name: "Icons",
+  type: "FRAME",
+  children: [
+    {
+      id: "4:2",
+      name: "Glyphs",
+      type: "COMPONENT_SET",
+      children: [
+        { id: "4:10", name: "close", type: "COMPONENT" },
+        { id: "4:11", name: "menu", type: "COMPONENT" },
+      ],
+    },
+  ],
+};
+
+const fromSet = collectIconNodes(iconsSectionComponentSet);
+expect(
+  "Icons → COMPONENT_SET → components",
+  fromSet.map((i) => i.fileName).sort(),
+  ["close", "menu"]
+);
+
+const iconsEmojiName: FigmaNode = {
+  id: "5:1",
+  name: "Icons",
+  type: "FRAME",
+  children: [{ id: "5:99", name: "⭐️", type: "COMPONENT" }],
+};
+
+const emojiIcon = collectIconNodes(iconsEmojiName);
+expect(
+  "emoji-only name → fileName from node id",
+  emojiIcon.length === 1 && emojiIcon[0].fileName === "node_5_99",
+  true
+);
 
 // ── Summary ──────────────────────────────────
 console.log(`\n─────────────────────────────────────────────`);

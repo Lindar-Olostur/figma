@@ -4,12 +4,13 @@
 import SwiftUI
 
 extension Font {
-    static let buttonTitle = Font.custom("Manrope-Medium", size: 17)
-    static let callout = Font.custom("Manrope-Regular", size: 16)
-    static let footnote = Font.custom("Manrope-Regular", size: 13)
-    static let headline = Font.custom("Manrope-SemiBold", size: 17)
-    static let largeTitle = Font.custom("Manrope-SemiBold", size: 38)
-    static let subhead = Font.custom("Manrope-Regular", size: 15)
-    static let title2 = Font.custom("Manrope-SemiBold", size: 22)
-    static let title3 = Font.custom("Manrope-SemiBold", size: 20)
+    static let body = Font.custom("Roboto-Light", size: 17)
+    static let buttonTitle = Font.custom("Roboto-Medium", size: 17)
+    static let callout = Font.custom("Urbanist-Light", size: 16)
+    static let footnote = Font.custom("Roboto-Regular", size: 13)
+    static let headline = Font.custom("Roboto-Medium", size: 17)
+    static let subhead = Font.custom("Roboto-Light", size: 15)
+    static let title1 = Font.custom("Roboto-SemiBold", size: 28)
+    static let title2 = Font.custom("Roboto-Medium", size: 22)
+    static let title3 = Font.custom("Roboto-Medium", size: 20)
 }

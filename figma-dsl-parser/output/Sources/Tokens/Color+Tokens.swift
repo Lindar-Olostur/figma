@@ -4,33 +4,31 @@
 import SwiftUI
 
 extension Color {
-    static let accentdestructive = Color("accentdestructive")
     static let accentprimary = Color("accentprimary")
     static let accentsecondary = Color("accentsecondary")
-    static let accenttertiary = Color("accenttertiary")
     static let bgprimary = Color("bgprimary")
     static let fillprimary = Color("fillprimary")
+    static let fillquarternary = Color("fillquarternary")
     static let fillsecondary = Color("fillsecondary")
     static let filltertiary = Color("filltertiary")
-    static let textandiconsprimary = Color("textandiconsprimary")
-    static let textandiconsquartenary = Color("textandiconsquartenary")
-    static let textandiconsquinary = Color("textandiconsquinary")
-    static let textandiconssecondary = Color("textandiconssecondary")
-    static let textandiconstertiary = Color("textandiconstertiary")
+    static let textandiconsblackprimary = Color("textandiconsblackprimary")
+    static let textandiconsblacksecondary = Color("textandiconsblacksecondary")
+    static let textandiconsblacktertiary = Color("textandiconsblacktertiary")
+    static let textandiconswhiteprimary = Color("textandiconswhiteprimary")
+    static let textandiconswhitesecondary = Color("textandiconswhitesecondary")
 }
 
 extension ShapeStyle where Self == Color {
-    static var accentdestructive: Color { .accentdestructive }
     static var accentprimary: Color { .accentprimary }
     static var accentsecondary: Color { .accentsecondary }
-    static var accenttertiary: Color { .accenttertiary }
     static var bgprimary: Color { .bgprimary }
     static var fillprimary: Color { .fillprimary }
+    static var fillquarternary: Color { .fillquarternary }
     static var fillsecondary: Color { .fillsecondary }
     static var filltertiary: Color { .filltertiary }
-    static var textandiconsprimary: Color { .textandiconsprimary }
-    static var textandiconsquartenary: Color { .textandiconsquartenary }
-    static var textandiconsquinary: Color { .textandiconsquinary }
-    static var textandiconssecondary: Color { .textandiconssecondary }
-    static var textandiconstertiary: Color { .textandiconstertiary }
+    static var textandiconsblackprimary: Color { .textandiconsblackprimary }
+    static var textandiconsblacksecondary: Color { .textandiconsblacksecondary }
+    static var textandiconsblacktertiary: Color { .textandiconsblacktertiary }
+    static var textandiconswhiteprimary: Color { .textandiconswhiteprimary }
+    static var textandiconswhitesecondary: Color { .textandiconswhitesecondary }
 }
