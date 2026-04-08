@@ -33,6 +33,11 @@ export interface FigmaColor {
   a: number; // 0–1
 }
 
+export interface FigmaGradientStop {
+  position: number;
+  color: FigmaColor;
+}
+
 export interface FigmaPaint {
   type: "SOLID" | "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "IMAGE" | string;
   visible?: boolean;
@@ -40,6 +45,7 @@ export interface FigmaPaint {
   color?: FigmaColor;
   imageRef?: string;
   scaleMode?: "FILL" | "FIT" | "CROP" | "TILE";
+  gradientStops?: FigmaGradientStop[];
 }
 
 export interface FigmaTypeStyle {

@@ -1,5 +1,10 @@
-import type { FigmaNode, FigmaFileResponse, FigmaColor } from "../types/figma.types";
-import { findPage } from "./PageLocator";
+import type {
+  FigmaNode,
+  FigmaFileResponse,
+  FigmaColor,
+  FigmaPaint,
+} from "../types/figma.types";
+import { findColorsSectionNode, findPage } from "./PageLocator";
 
 export interface ColorToken {
   figmaName: string;
@@ -47,23 +52,45 @@ function parseNameParts(figmaName: string): { group: string; variant: string } {
   return { group, variant };
 }
 
-// ── Обход поддерева ───────────────────────────
+function colorFromPaint(paint: FigmaPaint): FigmaColor | null {
+  if (paint.visible === false) return null;
+  if (paint.type === "SOLID" && paint.color) return paint.color;
+  if (
+    typeof paint.type === "string" &&
+    paint.type.startsWith("GRADIENT") &&
+    paint.gradientStops?.[0]?.color
+  ) {
+    return paint.gradientStops[0].color;
+  }
+  return null;
+}
 
-function collectFillColors(
+function collectPaintStyleColors(
   node: FigmaNode,
   result: Map<string, FigmaColor>
 ): void {
-  const styleId = node.styles?.fill;
-  if (styleId && !result.has(styleId)) {
-    const solidFill = (node.fills ?? []).find(
-      (f) => f.type === "SOLID" && f.visible !== false && f.color
-    );
-    if (solidFill?.color) {
-      result.set(styleId, solidFill.color);
+  const fillSid = node.styles?.fill;
+  if (fillSid && !result.has(fillSid)) {
+    for (const paint of node.fills ?? []) {
+      const c = colorFromPaint(paint);
+      if (c) {
+        result.set(fillSid, c);
+        break;
+      }
+    }
+  }
+  const strokeSid = node.styles?.stroke;
+  if (strokeSid && !result.has(strokeSid)) {
+    for (const paint of node.strokes ?? []) {
+      const c = colorFromPaint(paint);
+      if (c) {
+        result.set(strokeSid, c);
+        break;
+      }
     }
   }
   for (const child of node.children ?? []) {
-    collectFillColors(child, result);
+    collectPaintStyleColors(child, result);
   }
 }
 
@@ -81,7 +108,10 @@ function matchesPrefixes(name: string, prefixes: string[]): boolean {
 // ── Главная функция ───────────────────────────
 
 export interface ExtractColorsOptions {
-  /** Whitelist префиксов. Пусто = брать всё. */
+  /**
+   * Устаревающий фильтр по префиксу имени стиля. Используется только если
+   * на странице UI Kit не найден блок Colors — тогда обход идёт по всей странице.
+   */
   colorPrefixes?: string[];
 }
 
@@ -90,46 +120,65 @@ export function extractColors(
   options: ExtractColorsOptions = {}
 ): ColorToken[] {
   const prefixes = options.colorPrefixes ?? [];
-
-  const fillStyleIds = Object.entries(file.styles ?? {})
-    .filter(([, meta]) => meta.styleType === "FILL")
-    .map(([id, meta]) => ({ id, name: meta.name }));
-
-  if (fillStyleIds.length === 0) return [];
+  const styleTable = file.styles ?? {};
+  const fillStyleCount = Object.values(styleTable).filter(
+    (m) => m.styleType === "FILL"
+  ).length;
+  if (fillStyleCount === 0) return [];
 
   const uiKitPage = findPage(file.document, "uikit");
-  const searchRoot: FigmaNode = uiKitPage ? uiKitPage.node : file.document;
+  let searchRoot: FigmaNode;
+  let applyPrefixFilter = false;
 
   if (!uiKitPage) {
     console.warn("  ⚠️  Страница UI Kit не найдена, читаем весь документ");
-    console.warn(`     Страницы: ${
-      (file.document.children ?? []).map((p) => `"${p.name}"`).join(", ")
-    }`);
+    console.warn(
+      `     Страницы: ${(file.document.children ?? [])
+        .map((p) => `"${p.name}"`)
+        .join(", ")}`
+    );
+    searchRoot = file.document;
+    applyPrefixFilter = prefixes.length > 0;
   } else {
-    console.log(`  📄 Читаем цвета из страницы: "${uiKitPage.name}"`);
-  }
-
-  if (prefixes.length > 0) {
-    console.log(`  🔍 Whitelist: ${prefixes.map((p) => `"${p}"`).join(", ")}`);
+    console.log(`  📄 Страница: "${uiKitPage.name}"`);
+    const colorsBlock = findColorsSectionNode(uiKitPage.node);
+    if (colorsBlock) {
+      searchRoot = colorsBlock;
+      console.log(`  📂 Блок: "${colorsBlock.name}" (все FILL-стили из слоя)`);
+    } else {
+      searchRoot = uiKitPage.node;
+      applyPrefixFilter = prefixes.length > 0;
+      if (applyPrefixFilter) {
+        console.log(`  🔍 Whitelist: ${prefixes.map((p) => `"${p}"`).join(", ")}`);
+      } else {
+        console.log("  🔍 Слой Colors не найден — обход всей страницы UI Kit");
+      }
+    }
   }
 
   const colorMap = new Map<string, FigmaColor>();
-  collectFillColors(searchRoot, colorMap);
+  collectPaintStyleColors(searchRoot, colorMap);
 
   const tokens: ColorToken[] = [];
   const seenNames = new Set<string>();
 
-  for (const { id, name } of fillStyleIds) {
-    // Whitelist фильтр
-    if (!matchesPrefixes(name, prefixes)) continue;
+  const sortedIds = [...colorMap.keys()].sort((a, b) => {
+    const na = styleTable[a]?.name ?? a;
+    const nb = styleTable[b]?.name ?? b;
+    return na.localeCompare(nb);
+  });
 
-    // Дедупликация по имени
+  for (const id of sortedIds) {
+    const meta = styleTable[id];
+    if (!meta || meta.styleType !== "FILL") continue;
+
+    const name = meta.name;
+    if (applyPrefixFilter && !matchesPrefixes(name, prefixes)) continue;
+
     if (seenNames.has(name)) continue;
     seenNames.add(name);
 
-    const color = colorMap.get(id);
-    if (!color) continue;
-
+    const color = colorMap.get(id)!;
     const { group, variant } = parseNameParts(name);
 
     tokens.push({
@@ -146,7 +195,7 @@ export function extractColors(
     });
   }
 
-  return tokens.sort((a, b) => a.figmaName.localeCompare(b.figmaName));
+  return tokens;
 }
 
 export type GroupedColors = Record<string, ColorToken[]>;

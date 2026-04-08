@@ -22,7 +22,8 @@ import {
   findIllustrationLayer,
   matchesIllustrationLikeName,
 } from "../bootstrap/ScreenImagesExtractor";
-import type { FigmaNode } from "../types/figma.types";
+import { extractColors } from "../bootstrap/ColorExtractor";
+import type { FigmaFileResponse, FigmaNode } from "../types/figma.types";
 
 // ── Minimal test harness ──────────────────────
 
@@ -452,6 +453,111 @@ expect(
   "applyIconFileNameShortening strips prefix then dedupes",
   collisionIcons.map((i) => i.fileName).sort().join(","),
   "a,a_2"
+);
+
+console.log("\n── ColorExtractor ───────────────────────────");
+
+const colorsLayerMock: FigmaFileResponse = {
+  name: "Mock",
+  styles: {
+    "S:c1": { key: "c1", name: "Semantic/Alert", styleType: "FILL" },
+    "S:c2": { key: "c2", name: "legacy/accent/foo", styleType: "FILL" },
+    "S:c3": { key: "c3", name: "Other/OnlyOutsideColors", styleType: "FILL" },
+  },
+  components: {},
+  document: {
+    id: "0:0",
+    name: "Document",
+    type: "DOCUMENT",
+    children: [
+      {
+        id: "1:0",
+        name: "UI Kit",
+        type: "CANVAS",
+        children: [
+          {
+            id: "2:0",
+            name: "Colors",
+            type: "FRAME",
+            children: [
+              {
+                id: "2:1",
+                name: "sw1",
+                type: "RECTANGLE",
+                fills: [
+                  { type: "SOLID", visible: true, color: { r: 1, g: 0, b: 0, a: 1 } },
+                ],
+                styles: { fill: "S:c1" },
+              },
+              {
+                id: "2:2",
+                name: "sw2",
+                type: "RECTANGLE",
+                fills: [
+                  { type: "SOLID", visible: true, color: { r: 0, g: 1, b: 0, a: 1 } },
+                ],
+                styles: { fill: "S:c2" },
+              },
+            ],
+          },
+          {
+            id: "3:0",
+            name: "Elsewhere",
+            type: "FRAME",
+            children: [
+              {
+                id: "3:1",
+                name: "sw3",
+                type: "RECTANGLE",
+                fills: [
+                  { type: "SOLID", visible: true, color: { r: 0, g: 0, b: 1, a: 1 } },
+                ],
+                styles: { fill: "S:c3" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+};
+
+const fromColorsLayer = extractColors(colorsLayerMock, {
+  colorPrefixes: ["legacy/"],
+});
+expect(
+  "extractColors from Colors layer ignores prefix whitelist",
+  fromColorsLayer.map((t) => t.figmaName).sort().join(","),
+  "Semantic/Alert,legacy/accent/foo"
+);
+
+const noColorsNameMock: FigmaFileResponse = {
+  ...colorsLayerMock,
+  document: {
+    ...colorsLayerMock.document,
+    children: [
+      {
+        id: "1:0",
+        name: "UI Kit",
+        type: "CANVAS",
+        children: [
+          {
+            id: "2:0",
+            name: "Tokens",
+            type: "FRAME",
+            children: (colorsLayerMock.document.children![0] as FigmaNode).children![0]
+              .children!,
+          },
+        ],
+      },
+    ],
+  },
+};
+const withPrefixOnly = extractColors(noColorsNameMock, { colorPrefixes: ["Semantic/"] });
+expect(
+  "extractColors without Colors block applies colorPrefixes",
+  withPrefixOnly.map((t) => t.styleId).join(","),
+  "S:c1"
 );
 
 // ── Summary ──────────────────────────────────

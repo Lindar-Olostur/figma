@@ -76,6 +76,31 @@ export function findSection(
   );
 }
 
+export function findColorsSectionNode(
+  root: FigmaNode,
+  maxDepth = 28
+): FigmaNode | null {
+  function walkExact(node: FigmaNode, depth: number): FigmaNode | null {
+    if (depth > maxDepth) return null;
+    if (normalize(node.name) === "colors") return node;
+    for (const c of node.children ?? []) {
+      const r = walkExact(c, depth + 1);
+      if (r) return r;
+    }
+    return null;
+  }
+  function walkIncludes(node: FigmaNode, depth: number): FigmaNode | null {
+    if (depth > maxDepth) return null;
+    if (normalize(node.name).includes("colors")) return node;
+    for (const c of node.children ?? []) {
+      const r = walkIncludes(c, depth + 1);
+      if (r) return r;
+    }
+    return null;
+  }
+  return walkExact(root, 0) ?? walkIncludes(root, 0);
+}
+
 // ── Найти все дочерние фреймы страницы ───────
 
 export function getTopLevelFrames(page: FigmaPage): FigmaNode[] {

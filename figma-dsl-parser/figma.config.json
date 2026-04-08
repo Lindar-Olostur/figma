@@ -5,11 +5,6 @@
   "xcassetsPath": "",
   "swiftPath": "",
   "appIconLayerName": "app icon without alpha",
-  "colorPrefixes": [
-    "accent/",
-    "bg/",
-    "fill/",
-    "text and icons/"
-  ]
+  "colorPrefixes": []
 }
 

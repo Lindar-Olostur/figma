@@ -32,7 +32,9 @@ async function bootstrapColors(file: FigmaFileResponse): Promise<void> {
   const tokens = extractColors(file, { colorPrefixes: CONFIG.colorPrefixes });
 
   if (tokens.length === 0) {
-    console.warn("  ⚠️  Цвета не найдены. Проверь colorPrefixes в figma.config.json");
+    console.warn(
+      "  ⚠️  Цвета не найдены. Проверьте блок Colors на UI Kit (свотчи со стилями заливки/обводки) или colorPrefixes при обходе всей страницы."
+    );
     return;
   }
 
