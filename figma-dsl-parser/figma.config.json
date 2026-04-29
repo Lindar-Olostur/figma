@@ -4,7 +4,9 @@
   "nodeId": "0:1",
   "xcassetsPath": "",
   "swiftPath": "",
+  "colorPrefixes": [],
+  "fontFamilies": [],
+  "iconsSectionName": "Icons",
   "appIconLayerName": "app icon without alpha",
-  "colorPrefixes": []
+  "screenImagesPngScale": 2
 }
-

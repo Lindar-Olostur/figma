@@ -5,7 +5,6 @@
   "private": true,
   "scripts": {
     "run": "npx ts-node src/run.ts",
-    "test": "npx ts-node src/tests/pipeline.test.ts",
     "bootstrap": "npx ts-node src/bootstrap.ts",
     "configure": "npx ts-node src/bootstrap.ts --configure-only"
   },

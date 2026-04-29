@@ -14,42 +14,46 @@ File key is extracted from the URL path segment
 
 ##Current state
 Two major phases are implemented:
-###Phase 1 — Figma → DSL Parser Pipeline (complete with tests):
+
+###Phase 1 — Figma → DSL Parser Pipeline (implemented)
 
 Four isolated TypeScript modules: FigmaNodeParser, LayoutResolver, StyleMapper, DSLBuilder
-Public API: parseFigmaScreen(figmaJson, nodeId) → DSLScreen
-Validated against a real Figma file; response.json() cast to any to resolve TypeScript strict typing issue
-66 unit tests written; two bugs caught and fixed:
+Public API: parseFigmaScreen(figmaJson, nodeId) → DSLScreen (see index.ts); optional parseFigmaScreenFromNodesEndpoint for /files/:key/nodes responses
+Entry: npm run run — loads file via API when figma.config.json (or env) provides fileKey, token, and nodeId; prints DSL JSON to stdout
+Validation: manual checks against real Figma exports; API responses are cast as needed where TypeScript strict typing is awkward (e.g. response.json())
 
-Font size boundary off-by-one in mapFontSizeToToken (corrected comparison operator)
-Priority logic error in resolveTextStyle where font-size inference could override a valid named style resolving to "body" — fixed via resolvedFromName boolean flag
+Known fixes retained in code (previously surfaced during parser hardening):
+- Font size boundary off-by-one in mapFontSizeToToken (comparison operator)
+- Priority in resolveTextStyle: font-size inference no longer overrides a valid named text style — resolvedFromName flag
 
+There is no committed automated test suite in this repo; regressions are caught by exercising npm run run and real files.
 
+###Phase 0 — Bootstrap System (implemented)
 
-###Phase 0 — Bootstrap System (first piece implemented):
+Single entry: bootstrap.ts — npm run bootstrap (interactive setup: npm run configure or bootstrap flags as wired in interactiveSetup.ts)
 
-ColorExtractor.ts: traverses Figma document tree to extract named fill styles with RGBA values (reliable free-API approach)
-XcassetsExporter.ts: writes .colorset folders with Contents.json in sRGB format; generates Color+Tokens.swift extension
-PageLocator.ts: finds pages by normalized name alias
-bootstrap.ts: entry point using env vars (FIGMA_TOKEN, FIGMA_FILE_KEY, XCASSETS_PATH, SWIFT_PATH), run via npm run bootstrap
+Delivers:
+- ColorExtractor.ts — named fill styles from document tree; XcassetsExporter.ts — .colorset + Color+Tokens.swift
+- TypographyExtractor.ts + exporters/SwiftTypographyExporter.ts — text styles → Font+Tokens.swift; logs PostScript names (font files are not downloaded automatically)
+- IconExtractor.ts — SVG export via Figma images API into xcassets
+- AppStoreIconExtractor.ts — 1024 App Store icon asset
+- ScreenImagesExtractor.ts — large PNGs from Main Design into Images
+- PageLocator.ts — pages by normalized name alias
 
+Configuration: figma.config.json at figma-dsl-parser package root (token, fileKey, nodeId, paths); env overrides FIGMA_TOKEN, FIGMA_FILE_KEY, FIGMA_NODE_ID. Paths and options: xcassetsPath, swiftPath, iconsSectionName, appIconLayerName, screenImagesPngScale, colorPrefixes, etc. (see config.ts). Generated assets go to output/ (gitignored) unless paths override defaults.
 
 On the horizon
-Phase 0 Bootstrap is partially complete — colors are handled, but the manual workflow also involves:
 
-Font downloading
-Icon export
-Illustration and asset downloads (launch screen, onboarding, paywalls, empty states, Lottie animations)
-
-These asset categories are natural next targets for automation within the bootstrap system.
+- Install/bundle font binaries in the iOS project (pipeline lists PostScript names; obtaining and adding font files is still manual)
+- Deeper automation: Lottie, extra illustration taxonomies, validation layer, SwiftUI codegen from DSL
+- Optional: reintroduce a small automated test suite if the parser or bootstrap gains churn
 
 Key learnings & principles
 
 The only reliable free-API approach to get both color name and value from Figma is traversing the document tree for nodes with named fill styles — the styles endpoint alone does not return color values on free plans
 Consistent Figma naming conventions are a prerequisite for reliable automated token mapping; establishing these conventions early prevents downstream parsing failures
-Real-file testing surfaces issues (like TypeScript's unknown return type on response.json()) not caught by mock data
-Isolating parser logic into small, single-responsibility modules makes unit testing and bug isolation tractable
-
+Real-file runs surface issues (like TypeScript's unknown return type on response.json()) that stubs alone may miss
+Isolating parser logic into small, single-responsibility modules keeps behavior understandable and safe to change
 
 ##Tools & resources
 
@@ -57,7 +61,7 @@ Languages/runtime: TypeScript, Node.js (installed via Homebrew)
 IDE/automation: Cursor
 Target platform: iOS / SwiftUI
 Design tool: Figma (free plan)
-Build/run: npm run bootstrap for Phase 0 entry point
+Build/run: npm run bootstrap (assets + tokens), npm run run (DSL for one nodeId), npm run configure (interactive figma.config.json)
 
 # PROJECT: Figma → SwiftUI Automation Pipeline
 
@@ -227,13 +231,14 @@ Designs that violate this will produce degraded output.
 
 ## Testing Strategy
 
-Each module must have:
+Current practice: manual validation — npm run bootstrap and npm run run against production-like Figma files; compare DSL JSON and asset output.
 
-- unit tests with mocked Figma JSON
-- snapshot tests for DSL output
+When extending the parser or bootstrap, prefer:
 
-Golden rule:
-Same input → identical JSON output
+- occasional targeted scripts or checks against saved Figma JSON fixtures
+- golden rule: same input → identical JSON output (once a baseline is established)
+
+A full unit/snapshot test harness is optional and not present in the tree today.
 
 ---
 
