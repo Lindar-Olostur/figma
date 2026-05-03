@@ -6,7 +6,8 @@
   "scripts": {
     "run": "npx ts-node src/run.ts",
     "bootstrap": "npx ts-node src/bootstrap.ts",
-    "configure": "npx ts-node src/bootstrap.ts --configure-only"
+    "configure": "npx ts-node src/bootstrap.ts --configure-only",
+    "check-api": "npx ts-node src/checkFigmaApi.ts"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

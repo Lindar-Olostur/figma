@@ -1,0 +1,14 @@
+Если в консоли снова видно «PAGE_ALIASES[alias] ??» на строке 37 — Figma НЕ читает этот code.js (старый кэш или другой каталог).
+
+1) Figma → Plugins → Development → Remove «DSL Exporter» / старый плагин (оба варианта, если есть).
+
+2) Plugins → Development → Import plugin from manifest…
+   Укажи ТОЛЬКО этот файл (скопируй путь в Finder):
+   …/figma/figma-plugin/manifest.json
+
+3) Открой в текстовом редакторе именно тот code.js, что лежит РЯДОМ с этим manifest.
+   Первая строка должна начинаться с: // DSL_EXPORTER v2
+   Строка 6 должна быть: function normalize
+   Если видишь «const patterns = PAGE_ALIASES[alias] ??» — это ДРУГОЙ файл на диске.
+
+4) В manifest сейчас "api": "1.0.0" — для старых версий Desktop. Обнови Figma — тогда можно поднять api по документации Figma.

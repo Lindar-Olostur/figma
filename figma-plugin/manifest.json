@@ -1,6 +1,6 @@
 {
   "name": "DSL Exporter",
-  "id": "dsl-exporter-001",
+  "id": "dsl-exporter-v2-fresh",
   "api": "1.0.0",
   "main": "code.js",
   "ui": "ui.html",

@@ -61,7 +61,7 @@ Languages/runtime: TypeScript, Node.js (installed via Homebrew)
 IDE/automation: Cursor
 Target platform: iOS / SwiftUI
 Design tool: Figma (free plan)
-Build/run: npm run bootstrap (assets + tokens), npm run run (DSL for one nodeId), npm run configure (interactive figma.config.json)
+Build/run: npm run check-api (Figma API smoke test), npm run bootstrap (assets + tokens), npm run run (DSL for one nodeId), npm run configure (interactive figma.config.json)
 
 # PROJECT: Figma → SwiftUI Automation Pipeline
 
