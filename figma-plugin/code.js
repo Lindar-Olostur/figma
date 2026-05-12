@@ -373,35 +373,35 @@ var MAIN_FLOW_SLOTS = [
     slug: "onboarding_1",
     titleRu: "первый экран онбординга",
     pngStem: "ob1",
-    rasterSource: "imageFill",
+    rasterSource: "fullFrameMatch",
   },
   {
     version: "0.1.3",
     slug: "onboarding_2",
     titleRu: "второй экран онбординга",
     pngStem: "ob2",
-    rasterSource: "imageFill",
+    rasterSource: "fullFrameMatch",
   },
   {
     version: "0.1.4",
     slug: "onboarding_3",
     titleRu: "третий экран онбординга",
     pngStem: "ob3",
-    rasterSource: "imageFill",
+    rasterSource: "fullFrameMatch",
   },
   {
     version: "0.1.5",
     slug: "paywall",
     titleRu: "paywall",
     pngStem: "paywall",
-    rasterSource: "imageFill",
+    rasterSource: "fullFrameMatch",
   },
   {
     version: "0.1.5",
     slug: "paywallPad",
     titleRu: "paywallPad",
     pngStem: "paywallPad",
-    rasterSource: "imageFill",
+    rasterSource: "fullFrameMatch",
   },
 ];
 
@@ -452,183 +452,91 @@ function discoverMainFlowScreenNodes(mainPage) {
   return bySlug;
 }
 
-function nodeHasVisibleImagePaint(node) {
+var FRAME_SIZE_MATCH_EPS = 1;
+
+function readNodeLayoutSize(node) {
+  if (!node) return null;
+  if (
+    "width" in node &&
+    "height" in node &&
+    typeof node.width === "number" &&
+    typeof node.height === "number" &&
+    node.width > 0 &&
+    node.height > 0 &&
+    !isNaN(node.width) &&
+    !isNaN(node.height)
+  ) {
+    return { w: node.width, h: node.height };
+  }
+  if ("absoluteBoundingBox" in node && node.absoluteBoundingBox) {
+    var b = node.absoluteBoundingBox;
+    if (
+      typeof b.width === "number" &&
+      typeof b.height === "number" &&
+      b.width > 0 &&
+      b.height > 0
+    ) {
+      return { w: b.width, h: b.height };
+    }
+  }
+  return null;
+}
+
+function almostSameDimension(a, b) {
+  return Math.abs(a - b) <= FRAME_SIZE_MATCH_EPS;
+}
+
+function isFrameSizeRasterCandidate(node) {
   if (!node || node.visible === false) return false;
-  if (!("fills" in node) || node.fills === figma.mixed) return false;
-  var f = node.fills;
-  var fi;
-  for (fi = 0; fi < f.length; fi++) {
-    var p = f[fi];
-    if (!p || p.visible === false) continue;
-    if (p.type === "IMAGE") return true;
-  }
-  return false;
-}
-
-function largestImageFillDescendant(screenRoot) {
-  var best = null;
-  var bestArea = -1;
-
-  function dfs(node) {
-    if (!node || node.visible === false) return;
-    if (nodeHasVisibleImagePaint(node)) {
-      var w = "width" in node ? node.width : 0;
-      var h = "height" in node ? node.height : 0;
-      var area =
-        typeof w === "number" && typeof h === "number" && !isNaN(w * h)
-          ? w * h
-          : 0;
-      if (area > bestArea) {
-        bestArea = area;
-        best = node;
-      }
-    }
-    if ("children" in node) {
-      var ch = node.children;
-      var j;
-      for (j = 0; j < ch.length; j++) {
-        dfs(ch[j]);
-      }
-    }
-  }
-
-  dfs(screenRoot);
-  return best;
-}
-
-var SCREEN_BACKDROP_NAME_TAGS = ["bg", "background", "illustration", "illus"];
-
-function nameMatchesBackdropTag(rawName) {
-  var tag = normalize(String(rawName != null ? rawName : ""));
-  var ti;
-  for (ti = 0; ti < SCREEN_BACKDROP_NAME_TAGS.length; ti++) {
-    if (tag === SCREEN_BACKDROP_NAME_TAGS[ti]) return true;
-  }
-  return false;
-}
-
-function isRasterizableBackdropContainer(node) {
   var t = node.type;
   return (
     t === "FRAME" ||
     t === "COMPONENT" ||
     t === "INSTANCE" ||
-    t === "GROUP"
+    t === "GROUP" ||
+    t === "COMPONENT_SET"
   );
 }
 
-function largestBackdropTaggedFrame(screenRoot) {
-  var rw = "width" in screenRoot ? screenRoot.width : 0;
-  var rh = "height" in screenRoot ? screenRoot.height : 0;
-  var rootArea =
-    typeof rw === "number" && typeof rh === "number" && rw > 0 && rh > 0
-      ? rw * rh
-      : 0;
-  var minArea = rootArea > 0 ? rootArea * 0.45 : 0;
+function findDescendantMatchingScreenFrameSize(screenRoot) {
+  var rootSz = readNodeLayoutSize(screenRoot);
+  if (!rootSz) return null;
+  var rw = rootSz.w;
+  var rh = rootSz.h;
+  var hits = [];
 
-  var best = null;
-  var bestArea = -1;
-
-  function dfs(node) {
+  function dfs(node, depth) {
     if (!node || node.visible === false) return;
-    if (node !== screenRoot && nameMatchesBackdropTag(node.name)) {
-      if (isRasterizableBackdropContainer(node)) {
-        var w = "width" in node ? node.width : 0;
-        var h = "height" in node ? node.height : 0;
-        var area =
-          typeof w === "number" && typeof h === "number" && !isNaN(w * h)
-            ? w * h
-            : 0;
-        if (area >= minArea || minArea <= 0) {
-          if (area > bestArea) {
-            bestArea = area;
-            best = node;
-          }
-        }
+    if (node !== screenRoot && isFrameSizeRasterCandidate(node)) {
+      var ns = readNodeLayoutSize(node);
+      if (
+        ns &&
+        almostSameDimension(ns.w, rw) &&
+        almostSameDimension(ns.h, rh)
+      ) {
+        hits.push({ node: node, depth: depth });
       }
     }
     if ("children" in node) {
       var ch = node.children;
       var j;
       for (j = 0; j < ch.length; j++) {
-        dfs(ch[j]);
-      }
-    }
-  }
-
-  dfs(screenRoot);
-  return best;
-}
-
-var BACKDROP_FULL_BLEED_MIN_W = 0.86;
-var BACKDROP_FULL_BLEED_MIN_H = 0.86;
-
-function nodeIsNearlyFullBleedVsScreen(screenRoot, node) {
-  var rw = "width" in screenRoot ? screenRoot.width : 0;
-  var rh = "height" in screenRoot ? screenRoot.height : 0;
-  var nw = "width" in node ? node.width : 0;
-  var nh = "height" in node ? node.height : 0;
-  if (
-    typeof rw !== "number" ||
-    typeof rh !== "number" ||
-    rw <= 0 ||
-    rh <= 0
-  )
-    return false;
-  if (
-    typeof nw !== "number" ||
-    typeof nh !== "number" ||
-    nw <= 0 ||
-    nh <= 0
-  )
-    return false;
-  return (
-    nw >= rw * BACKDROP_FULL_BLEED_MIN_W &&
-    nh >= rh * BACKDROP_FULL_BLEED_MIN_H
-  );
-}
-
-function bestFullBleedBackdropByGeometry(screenRoot) {
-  var best = null;
-  var bestDepth = 1000000;
-  var bestArea = -1;
-
-  function dfs(node, depth) {
-    if (!node || node.visible === false) return;
-    if (
-      node !== screenRoot &&
-      isRasterizableBackdropContainer(node) &&
-      nodeIsNearlyFullBleedVsScreen(screenRoot, node)
-    ) {
-      var w = node.width;
-      var h = node.height;
-      var area = w * h;
-      if (depth < bestDepth || (depth === bestDepth && area > bestArea)) {
-        bestDepth = depth;
-        bestArea = area;
-        best = node;
-      }
-    }
-    if ("children" in node) {
-      var ch = node.children;
-      var i;
-      for (i = 0; i < ch.length; i++) {
-        dfs(ch[i], depth + 1);
+        dfs(ch[j], depth + 1);
       }
     }
   }
 
   dfs(screenRoot, 0);
-  return best;
-}
-
-function resolveStyledScreenBackdrop(screenRoot) {
-  var byImage = largestImageFillDescendant(screenRoot);
-  if (byImage) return { node: byImage, resolvedBy: "imageFill" };
-  var tagged = largestBackdropTaggedFrame(screenRoot);
-  if (tagged) return { node: tagged, resolvedBy: "namedBackdrop" };
-  var geom = bestFullBleedBackdropByGeometry(screenRoot);
-  if (geom) return { node: geom, resolvedBy: "fullBleedGeometry" };
+  if (hits.length === 0) return null;
+  var md = hits[0].depth;
+  var hi;
+  for (hi = 1; hi < hits.length; hi++) {
+    if (hits[hi].depth < md) md = hits[hi].depth;
+  }
+  var i;
+  for (i = 0; i < hits.length; i++) {
+    if (hits[i].depth === md) return hits[i].node;
+  }
   return null;
 }
 
@@ -644,17 +552,20 @@ function rasterPayloadForMainFlowSlot(cfg, matched) {
       resolvedBy: "fullScreen",
     };
   }
-  var styled = resolveStyledScreenBackdrop(matched);
-  if (!styled) return { target: null, resolvedBy: null };
-  return {
-    target: {
-      nodeId: styled.node.id,
-      figmaName: matched.name + " | bg: " + styled.node.name,
-      fileName: cfg.pngStem,
-      category: "screens",
-    },
-    resolvedBy: styled.resolvedBy,
-  };
+  if (cfg.rasterSource === "fullFrameMatch") {
+    var inner = findDescendantMatchingScreenFrameSize(matched);
+    if (!inner) return { target: null, resolvedBy: null };
+    return {
+      target: {
+        nodeId: inner.id,
+        figmaName: matched.name + " | fullSizeChild: " + inner.name,
+        fileName: cfg.pngStem,
+        category: "screens",
+      },
+      resolvedBy: "frameSizeMatch",
+    };
+  }
+  return { target: null, resolvedBy: null };
 }
 
 function serializePaintForJson(paint) {
