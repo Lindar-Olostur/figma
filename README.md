@@ -1,6 +1,6 @@
 # DSL Exporter (Figma plugin)
 
-Поиск топ-фреймов на Main: **логические имена**, а не только `0.1.x`. Имя узла приводится к нижнему регистру; пробелы, `_` и `-` убираются. Слот попадает по **любому** из `matchIncludes` (подстрока; для `ob1`–`ob3` без ложного совпадения `ob10`; для строк вида `0.1.2` — только префикс версии без лишних цифр). У **paywall** в `matchExcludes` перечислены варианты **paywallPad**, чтобы iPad-экран не зацепился за phone paywall. Поля `matchIncludes` / `matchExcludes` и `schemaVersion` (для JSON) заданы в **`code.js`** у `MAIN_FLOW_SLOTS`. Растр: **launch** — весь фрейм; **ob1–ob3**, **paywall**, **paywallPad** — дочерний узел в размер экрана (±1 px). Архив: **`figma-export.json`**, **`AppIcon.appiconset`**.
+Растры **ob1–ob3**, **paywall**, **paywallPad**: среди потомков **экранного** фрейма выбирается узел (**FRAME / COMPONENT / INSTANCE / GROUP / COMPONENT_SET**), у которого ширина и высота совпадают с размером корня экрана (допуск **±1 px**). **paywall** ищется по префиксу имени **0.1.5**; **paywallPad** — по **другому** фрейму на Main, в имени которого есть **`paywall`** (после нормализации), не совпадающему с узлом **paywall** (например `paywall $6.99 per week…`). **launch** (**0.1.1**) — экспорт всего фрейма. В архив: **`figma-export.json`** и **`AppIcon.appiconset`**.
 
 ## Импорт в Figma
 
