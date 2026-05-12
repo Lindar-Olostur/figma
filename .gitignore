@@ -17,9 +17,6 @@ Icon
 .VolumeIcon.icns
 .com.apple.timemachine.donotpresent
 
-### Figma DSL parser (generated)
-figma-dsl-parser/output/
-
 ### Node
 # Dependencies
 node_modules/
