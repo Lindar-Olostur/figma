@@ -323,7 +323,6 @@ function collectExportTargets(node) {
 }
 
 var PAGE_ALIASES = {
-  uikit: ["uikit", "ui kit", "ui-kit", "designsystem"],
   main: ["main", "maindesign", "main design", "screens"],
 };
 
@@ -342,222 +341,6 @@ function findPage(alias) {
     }
   }
   return null;
-}
-
-function findSection(page, sectionName) {
-  var target = normalize(sectionName);
-  var children = page.children;
-  for (var i = 0; i < children.length; i++) {
-    var child = children[i];
-    if (normalize(child.name).indexOf(target) !== -1) {
-      return child;
-    }
-  }
-  return null;
-}
-
-function extractColors(prefixes) {
-  var styles = figma.getLocalPaintStyles();
-  var colors = [];
-  var seenNames = {};
-  var si;
-  for (si = 0; si < styles.length; si++) {
-    var style = styles[si];
-    var name = style.name;
-
-    if (prefixes.length > 0) {
-      var matches = false;
-      var pi;
-      for (pi = 0; pi < prefixes.length; pi++) {
-        if (name.indexOf(prefixes[pi]) === 0) {
-          matches = true;
-          break;
-        }
-      }
-      if (!matches) continue;
-    }
-
-    if (seenNames[name]) continue;
-    seenNames[name] = true;
-
-    var paints = style.paints;
-    var solidPaint = null;
-    var pidx;
-    for (pidx = 0; pidx < paints.length; pidx++) {
-      var p = paints[pidx];
-      if (p.type === "SOLID" && p.visible !== false) {
-        solidPaint = p;
-        break;
-      }
-    }
-    if (!solidPaint || solidPaint.type !== "SOLID") continue;
-
-    var col = solidPaint.color;
-    var r = col.r;
-    var g = col.g;
-    var b = col.b;
-    var op = solidPaint.opacity;
-    var a = op !== undefined && op !== null ? op : 1;
-
-    var parts = name.split("/").map(function (x) {
-      return x.trim();
-    });
-    var group0 = parts[0];
-    var group = group0 != null ? group0 : name;
-    var variant = parts.slice(1).join("/") || "default";
-
-    colors.push({
-      figmaName: name,
-      group: group,
-      variant: variant,
-      r: r,
-      g: g,
-      b: b,
-      a: a,
-      hex: toHex(r, g, b),
-    });
-  }
-
-  colors.sort(function (a, b) {
-    return a.figmaName.localeCompare(b.figmaName);
-  });
-  return colors;
-}
-
-var SYSTEM_FONTS = [
-  "sf pro",
-  "sf pro text",
-  "sf pro display",
-  "sf pro rounded",
-  "sf compact",
-  "new york",
-  ".sf",
-  ".apple",
-];
-
-function isSystemFont(family) {
-  var lower = family.toLowerCase();
-  var i;
-  for (i = 0; i < SYSTEM_FONTS.length; i++) {
-    if (lower.indexOf(SYSTEM_FONTS[i]) !== -1) return true;
-  }
-  return false;
-}
-
-function extractTypography() {
-  var styles = figma.getLocalTextStyles();
-  var tokens = [];
-  var seen = {};
-  var si;
-  for (si = 0; si < styles.length; si++) {
-    var style = styles[si];
-    var name = style.name;
-    if (seen[name]) continue;
-    seen[name] = true;
-
-    if (style.fontName === figma.mixed) continue;
-    var fn = style.fontName;
-    if (!fn || typeof fn.family !== "string" || typeof fn.style !== "string") continue;
-
-    if (typeof style.fontSize !== "number" || isNaN(style.fontSize)) continue;
-
-    if (isSystemFont(fn.family)) continue;
-
-    tokens.push({
-      figmaName: name,
-      fontFamily: fn.family,
-      fontStyle: fn.style,
-      fontSize: Math.round(style.fontSize),
-      fontWeight: fontStyleToWeight(fn.style),
-      fontPostScriptName: buildPostScriptName(fn.family, fn.style),
-    });
-  }
-
-  tokens.sort(function (a, b) {
-    return a.figmaName.localeCompare(b.figmaName);
-  });
-  return tokens;
-}
-
-function fontStyleToWeight(style) {
-  var s = style.toLowerCase();
-  if (s.indexOf("black") !== -1 || s.indexOf("heavy") !== -1) return 900;
-  if (s.indexOf("extrabold") !== -1 || s.indexOf("ultra") !== -1) return 800;
-  if (s.indexOf("bold") !== -1 && s.indexOf("semi") === -1) return 700;
-  if (s.indexOf("semibold") !== -1 || s.indexOf("demi") !== -1) return 600;
-  if (s.indexOf("medium") !== -1) return 500;
-  if (s.indexOf("light") !== -1 && s.indexOf("extra") === -1) return 300;
-  if (s.indexOf("extralight") !== -1 || s.indexOf("thin") !== -1) return 200;
-  return 400;
-}
-
-function buildPostScriptName(family, style) {
-  var cleanFamily = family.replace(/\s+/g, "");
-  var cleanStyle = style.replace(/\s+/g, "");
-  if (cleanStyle === "Regular") return cleanFamily;
-  return cleanFamily + "-" + cleanStyle;
-}
-
-function extractIcons(sectionName) {
-  var uiKitPage = findPage("uikit");
-  if (!uiKitPage) return { error: "UI Kit page not found", icons: [] };
-
-  var section = findSection(uiKitPage, sectionName);
-  if (!section) {
-    var names = uiKitPage.children.map(function (c) {
-      return c.name;
-    });
-    var available = names.join(", ");
-    return {
-      error:
-        'Section "' +
-        sectionName +
-        '" not found. Available: ' +
-        available,
-      icons: [],
-    };
-  }
-
-  var ch = section.children;
-  if (!ch || ch.length === 0) {
-    return {
-      error:
-        'Section "' +
-        sectionName +
-        '" has no direct children (icons must be inside).',
-      icons: [],
-    };
-  }
-
-  var icons = [];
-  var seenNames = {};
-  var VALID_TYPES = [
-    "FRAME",
-    "COMPONENT",
-    "COMPONENT_SET",
-    "INSTANCE",
-    "VECTOR",
-    "GROUP",
-  ];
-  var ci;
-  for (ci = 0; ci < ch.length; ci++) {
-    var child = ch[ci];
-    if (VALID_TYPES.indexOf(child.type) === -1) continue;
-    if (child.visible === false) continue;
-
-    var fileName = toFileName(child.name);
-    if (!fileName || seenNames[fileName]) continue;
-    seenNames[fileName] = true;
-
-    icons.push({
-      nodeId: child.id,
-      figmaName: child.name,
-      fileName: fileName,
-      category: "icons",
-    });
-  }
-
-  return { error: null, icons: icons };
 }
 
 var MAIN_FLOW_SLOTS = [
@@ -1155,23 +938,13 @@ function getPages() {
   });
 }
 
-figma.showUI(__html__, { width: 400, height: 500 });
+figma.showUI(__html__, { width: 400, height: 380 });
 
 figma.ui.onmessage = function (msg) {
   if (msg.type === "export") {
     (function handleExport() {
       try {
-        var colorPrefixes = msg.colorPrefixes;
-        var iconsSectionName = msg.iconsSectionName;
-
         var pages = getPages();
-        var cp = colorPrefixes != null ? colorPrefixes : [];
-        var colors = extractColors(cp);
-        var typography = extractTypography();
-        var iconSec = iconsSectionName != null ? iconsSectionName : "Icons";
-        var iconResult = extractIcons(iconSec);
-        var icons = iconResult.icons;
-        var iconsError = iconResult.error;
         var mainPageResolved = findPage("main");
         var flowExport = buildMainFlowScreensExport(mainPageResolved);
         var illustrations = flowExport.rasterTargets.slice();
@@ -1185,9 +958,6 @@ figma.ui.onmessage = function (msg) {
           exportedAt: new Date().toISOString(),
           fileName: figma.root.name,
           pages: pages,
-          colors: colors,
-          typography: typography,
-          icons: icons,
           mainScreens: flowExport.mainScreens,
           mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
           appIcon: appIconRaster
@@ -1200,9 +970,6 @@ figma.ui.onmessage = function (msg) {
             : { exported: false },
           illustrations: illustrations,
           meta: {
-            colorsCount: colors.length,
-            typographyCount: typography.length,
-            iconsCount: icons.length,
             illustrationsCount: illustrations.length,
             mainScreensFound: flowExport.mainScreens.length,
             mainScreensExpected: MAIN_FLOW_SLOTS.length,
@@ -1218,7 +985,6 @@ figma.ui.onmessage = function (msg) {
               }
               return stems;
             })(),
-            iconsError: iconsError,
             appIconExported: !!appIconRaster,
             mainAssetFolders: (function () {
               var o = {};
@@ -1235,7 +1001,7 @@ figma.ui.onmessage = function (msg) {
         var svgList = [];
         var svgErrors = [];
         var usedByCategory = {};
-        var toExport = icons.concat(illustrations);
+        var toExport = illustrations;
 
         function finish() {
           figma.ui.postMessage({

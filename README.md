@@ -1,6 +1,6 @@
 # DSL Exporter (Figma plugin)
 
-Каталог **`figma-plugin/`** — плагин Figma для экспорта цветов, типографики, иконок, экранов main flow и архива **`figma-export.zip`**.
+Каталог **`figma-plugin/`** — плагин Figma для экспорта деревьев экранов main flow, растров (PNG/JPEG) и архива **`figma-export.zip`** (без отдельной выгрузки цветов, типографики и иконок из UI Kit).
 
 ## Импорт в Figma
 

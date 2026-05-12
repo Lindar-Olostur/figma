@@ -127,21 +127,7 @@
 <body>
 
   <h2>DSL Exporter</h2>
-  <p class="subtitle">PNG/JPEG в zip: экраны 0.1.x как раньше; иконка App Store (~1024px JPEG) как assets/app/1024.jpeg, слой «app icon without alpha» на Main.</p>
-
-  <div class="field">
-    <label>Color Prefixes (whitelist)</label>
-    <textarea id="colorPrefixes" placeholder="accent/&#10;bg/&#10;fill/&#10;text and icons/"></textarea>
-    <p class="hint">По одному на строку. Пусто = все цвета.</p>
-  </div>
-
-  <div class="field">
-    <label>Icons Section Name</label>
-    <input id="iconsSectionName" type="text" value="Icons" />
-    <p class="hint">Имя секции с иконками на странице UI Kit</p>
-  </div>
-
-  <hr class="divider" />
+  <p class="subtitle">Экраны main flow (0.1.x), растры в zip; иконка App Store — слой «app icon without alpha», ~1024px JPEG в assets/app/1024.jpeg.</p>
 
   <button class="btn btn-primary" id="btnExport">⬇ Export figma-export.zip</button>
   <button class="btn btn-secondary" id="btnClose">Закрыть</button>
@@ -242,19 +228,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       btnExport.disabled = true;
       btnExport.textContent = "Экспортируем...";
 
-      const prefixesRaw = document.getElementById("colorPrefixes").value;
-      const colorPrefixes = prefixesRaw
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const iconsSectionName =
-        document.getElementById("iconsSectionName").value.trim() || "Icons";
-
-      addLog("🚀 Запускаем экспорт...", "info");
-
       parent.postMessage({
-        pluginMessage: { type: "export", colorPrefixes, iconsSectionName },
+        pluginMessage: { type: "export" },
       }, "*");
     });
 
@@ -272,16 +247,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const svgs = msg.svgs || [];
         const svgErrors = msg.svgErrors || [];
 
-        addLog(`✅ Цвета: ${meta.colorsCount}`, "success");
-        addLog(`✅ Шрифты: ${meta.typographyCount}`, "success");
-
-        if (meta.iconsError) {
-          addLog(`⚠️ Иконки: ${meta.iconsError}`, "error");
-        } else {
-          addLog(`✅ Иконки: ${meta.iconsCount}`, "success");
-        }
-
-        addLog(`✅ Иллюстрации: ${meta.illustrationsCount}`, "success");
+        addLog(`✅ Растровые ассеты: ${meta.illustrationsCount}`, "success");
 
         for (let e = 0; e < svgErrors.length; e++) {
           addLog("⚠️ Ассет: " + svgErrors[e], "error");
