@@ -397,7 +397,7 @@ var MAIN_FLOW_SLOTS = [
     rasterSource: "fullFrameMatch",
   },
   {
-    version: "0.1.5",
+    version: "0.1.6",
     slug: "paywallPad",
     titleRu: "paywallPad",
     pngStem: "paywallPad",
@@ -430,14 +430,8 @@ function discoverMainFlowScreenNodes(mainPage) {
   function dfs(node) {
     if (!node) return;
     var slot = slotFromFlowScreenName(node.name);
-    if (slot && matchableScreenContainer(node)) {
-      var si;
-      for (si = 0; si < MAIN_FLOW_SLOTS.length; si++) {
-        var def = MAIN_FLOW_SLOTS[si];
-        if (def.version === slot.version && !bySlug[def.slug]) {
-          bySlug[def.slug] = node;
-        }
-      }
+    if (slot && matchableScreenContainer(node) && !bySlug[slot.slug]) {
+      bySlug[slot.slug] = node;
     }
     if ("children" in node) {
       var ch = node.children;
