@@ -1411,6 +1411,34 @@ function extractScreenCopy(sceneRoot, slug) {
   };
 }
 
+function rollupStringsFromMainScreensCopy(mainScreensCopy) {
+  var titles = [];
+  var subtitles = [];
+  var chips = [];
+  var mi;
+  var list = mainScreensCopy || [];
+  for (mi = 0; mi < list.length; mi++) {
+    var ent = list[mi];
+    if (!ent) continue;
+    var hA = ent.headlines;
+    if (hA && hA.length) {
+      var hi;
+      for (hi = 0; hi < hA.length; hi++) titles.push(hA[hi]);
+    }
+    var sA = ent.subtitles;
+    if (sA && sA.length) {
+      var si;
+      for (si = 0; si < sA.length; si++) subtitles.push(sA[si]);
+    }
+    var cA = ent.chips;
+    if (cA && cA.length) {
+      var ci;
+      for (ci = 0; ci < cA.length; ci++) chips.push(cA[ci]);
+    }
+  }
+  return { titles: titles, subtitles: subtitles, chips: chips };
+}
+
 function buildMainFlowScreensExport(mainPage) {
   var out = {
     mainScreens: [],
@@ -1558,6 +1586,7 @@ figma.ui.onmessage = function (msg) {
           exportedAt: new Date().toISOString(),
           fileName: figma.root.name,
           mainScreensCopy: flowExport.mainScreensCopy,
+          strings: rollupStringsFromMainScreensCopy(flowExport.mainScreensCopy),
           mainScreens: flowExport.mainScreens,
           mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
           appIcon: appIconRaster
