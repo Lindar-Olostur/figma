@@ -1414,6 +1414,7 @@ function extractScreenCopy(sceneRoot, slug) {
 function buildMainFlowScreensExport(mainPage) {
   var out = {
     mainScreens: [],
+    mainScreensCopy: [],
     mainScreensMissingSlugs: [],
     rasterTargets: [],
   };
@@ -1436,17 +1437,29 @@ function buildMainFlowScreensExport(mainPage) {
     }
     var rp = rasterPayloadForMainFlowSlot(cfg, matched);
     var rt = rp.target;
-    out.mainScreens.push({
+    var schVer =
+      cfg.schemaVersion != null && cfg.schemaVersion !== ""
+        ? cfg.schemaVersion
+        : cfg.version;
+    var scrCopy = extractScreenCopy(matched, cfg.slug);
+    out.mainScreensCopy.push({
       slug: cfg.slug,
-      schemaVersion:
-        cfg.schemaVersion != null && cfg.schemaVersion !== ""
-          ? cfg.schemaVersion
-          : cfg.version,
+      schemaVersion: schVer,
       titleRu: cfg.titleRu,
       figmaNodeId: matched.id,
       figmaName: matched.name,
+      headlines: scrCopy.headlines.slice(),
+      subtitles: scrCopy.subtitles.slice(),
+      chips: scrCopy.chips.slice(),
+    });
+    out.mainScreens.push({
+      slug: cfg.slug,
+      schemaVersion: schVer,
+      titleRu: cfg.titleRu,
+      figmaNodeId: matched.id,
+      figmaName: matched.name,
+      screenCopy: scrCopy,
       tree: serializeNodeTree(matched, 0),
-      screenCopy: extractScreenCopy(matched, cfg.slug),
       rasterPng: {
         stem: cfg.pngStem,
         mode: cfg.rasterSource,
@@ -1544,6 +1557,7 @@ figma.ui.onmessage = function (msg) {
           version: "1.0",
           exportedAt: new Date().toISOString(),
           fileName: figma.root.name,
+          mainScreensCopy: flowExport.mainScreensCopy,
           mainScreens: flowExport.mainScreens,
           mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
           appIcon: appIconRaster
