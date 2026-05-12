@@ -828,14 +828,6 @@ function flattenCopyOneLine(s) {
   return s.replace(/\r\n|\r|\n/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function readSceneRootBounds(root) {
-  if (!root || typeof root.absoluteBoundingBox !== "object" || !root.absoluteBoundingBox)
-    return null;
-  var box = root.absoluteBoundingBox;
-  if (typeof box.y !== "number" || typeof box.height !== "number") return null;
-  return { y: box.y, h: box.height };
-}
-
 function bboxCyCenter(nd) {
   if (!nd || typeof nd.absoluteBoundingBox !== "object" || !nd.absoluteBoundingBox)
     return null;
@@ -846,13 +838,6 @@ function bboxCyCenter(nd) {
   )
     return null;
   return b.y + b.height * 0.5;
-}
-
-function readTxtFontSz(txtNd) {
-  if (!txtNd || txtNd.type !== "TEXT") return null;
-  if (txtNd.fontSize === figma.mixed || typeof txtNd.fontSize !== "number") return null;
-  if (isNaN(txtNd.fontSize)) return null;
-  return txtNd.fontSize;
 }
 
 function extractScreenCopy(sceneRoot, slug) {
@@ -874,531 +859,135 @@ function extractScreenCopy(sceneRoot, slug) {
   }
 
   var paywallLike = slug === "paywall" || slug === "paywallPad";
-  var onboardingLike =
-    slug === "launch" || String(slug).indexOf("onboarding") === 0;
 
-  function isChromePriceOrNav(txt, txtNodeMaybe) {
-    var x = flattenCopyOneLine(txt);
-    if (!x) return true;
-    if (/^[✓√•·]+$/.test(x)) return true;
-    if (/^\$\s*[\d.,]+\b/u.test(x) && x.length <= 88) return true;
-    var lo = lowerHumanName(x);
-    var forbid = [
-      "get premium",
-      "unlock",
-      "upgrade",
-      "subscribe",
-      "restore purchases",
-      "restore",
-      "maybe later",
-      "no thanks",
-      "privacy",
-      "terms",
-      "privacy policy",
-      "terms of use",
-      "eula",
-      "close",
-      "continue",
-      "try free",
-      "start trial",
-      "later",
-      "buy now",
-      "tap below",
-      "soon",
-      "maybe not",
-    ];
-    var fi;
-    for (fi = 0; fi < forbid.length; fi++) if (lo === forbid[fi]) return true;
-    if (x.length <= 28 && /\b(skip|dismiss)\b/i.test(x)) return true;
-    try {
-      if (txtNodeMaybe && txtNodeMaybe.parent) {
-        var pn = lowerHumanName(
-          typeof txtNodeMaybe.parent.name === "string"
-            ? txtNodeMaybe.parent.name
-            : ""
-        );
-        if (/\bbutton\b|\bcta\b|\btab\b/i.test(pn)) return true;
-      }
-    } catch (eBp) {}
-    var selfLm = lowerHumanName(
-      txtNodeMaybe && typeof txtNodeMaybe.name === "string"
-        ? txtNodeMaybe.name
-        : ""
-    );
-    if (/\bbutton\b|\bcta\b/i.test(selfLm)) return true;
-    return false;
-  }
-
-  function textStyleMarketingRole(styleId) {
-    if (
-      typeof styleId !== "string" ||
-      !styleId ||
-      typeof figma.getStyleById !== "function"
-    )
-      return null;
-    try {
-      var pst = figma.getStyleById(styleId);
-      if (!pst || typeof pst.name !== "string") return null;
-      if (String(pst.type || "").toUpperCase() !== "TEXT") return null;
-      var M = lowerHumanName(pst.name);
-      if (
-        /\b(display|marketing\s*heading|landing\s*heading)\b|^h\s*1\b|^h\s*2\b|headline|masthead|^title\b|large\s*title/.test(M)
-      )
-        return "head";
-      if (/\bsubtitle|sub-head|marketing\s*subtitle|dek|deck|^lead\b|introduction/.test(M))
-        return "sub";
-      if (/\bbenefits?\b|^feature\b|^bullet\b|^chip\b|^perk\b|comparison\b/.test(M))
-        return "chip_hint";
-      return null;
-    } catch (errSty) {
-      return null;
-    }
-  }
-
-  function layerMarketingHint(nmRaw) {
-    var rawTrim = String(nmRaw != null ? nmRaw : "").trim();
-    var L = lowerHumanName(nmRaw);
-    if (!L) return null;
-    var compact = L.replace(/\s/g, "");
-    if (/^header$/i.test(rawTrim)) return "head";
-    if (
-      /\b(headline|masthead|masthero|marketing\s*heading|^title\b|^hero\b|#\s*h1\b|#\s*head\b)\b/i.test(
-        L
-      ) ||
-      /^h\s*1$/i.test(compact) ||
-      /^herotitle$/i.test(compact)
-    )
-      return "head";
-    if (
-      /\b(subtitle|sub-head|descriptor|^lead\b|^intro\b|marketing\s*subtitle|#\s*h2\b|#\s*sub\b)\b/i.test(
-        L
-      )
-    )
-      return "sub";
-    if (
-      paywallLike &&
-      /\b(^benefits?$|^features?$|chip|bullet|comparison|checkpoint|^item|^row\b|^tier\b|^perk|^feat\b)\b/i.test(
-        L
-      )
-    )
-      return "chip_hint";
-    return null;
-  }
-
-  function ancestorMarketingHint(txtNode, maxAncestors) {
-    var lh = layerMarketingHint(txtNode.name);
-    if (lh) return lh;
-    var px = txtNode.parent;
-    var ux;
-    var cap = typeof maxAncestors === "number" ? maxAncestors : 6;
-    for (ux = 0; ux < cap && px; ux++) {
-      var nmPx = "";
-      try {
-        nmPx = typeof px.name === "string" ? px.name : "";
-      } catch (eNm) {}
-      lh = layerMarketingHint(nmPx);
-      if (lh) return lh;
-      try {
-        px = px.parent;
-      } catch (ePar) {
-        break;
+  function findNamedNodeDfs(root, nameRe) {
+    if (!root || root.visible === false) return null;
+    var nm = String(root.name != null ? root.name : "").trim();
+    if (nameRe.test(nm)) return root;
+    if ("children" in root) {
+      var ch = root.children;
+      var i;
+      for (i = 0; i < ch.length; i++) {
+        var h = findNamedNodeDfs(ch[i], nameRe);
+        if (h) return h;
       }
     }
     return null;
   }
 
-  function leafTexts(root) {
-    var acc = [];
-    function dfc(nod) {
-      if (!nod || nod.visible === false) return;
-      if (nod.type === "TEXT" && typeof nod.characters === "string") {
-        var ln = flattenCopyOneLine(nod.characters);
-        if (ln) acc.push({ node: nod, text: ln });
-      }
-      if ("children" in nod) {
-        var cc = nod.children;
-        var t;
-        for (t = 0; t < cc.length; t++) dfc(cc[t]);
-      }
+  function collectTextNamedSorted(root, nameRe, out) {
+    if (!root || root.visible === false) return;
+    if (root.type === "TEXT" && typeof root.characters === "string") {
+      var nm = String(root.name != null ? root.name : "").trim();
+      if (nameRe.test(nm)) out.push(root);
     }
-    dfc(root);
-    return acc;
+    if ("children" in root) {
+      var cc = root.children;
+      var j;
+      for (j = 0; j < cc.length; j++) collectTextNamedSorted(cc[j], nameRe, out);
+    }
   }
 
-  var leaves = leafTexts(sceneRoot);
-
-  function ancestorIsPaywallChipCell(txtNd, ancCap) {
-    if (!paywallLike || !txtNd) return false;
-    var px = txtNd.parent;
-    var ux;
-    var lim = typeof ancCap === "number" ? ancCap : 12;
-    for (ux = 0; ux < lim && px; ux++) {
-      try {
-        var tpA = px.type;
-        var nmA = typeof px.name === "string" ? px.name.trim() : "";
-        if (
-          (tpA === "INSTANCE" || tpA === "COMPONENT") &&
-          /^cell$/i.test(nmA)
-        )
-          return true;
-        if (tpA === "INSTANCE") {
-          var mcCh = px.mainComponent;
-          if (
-            mcCh &&
-            typeof mcCh.name === "string" &&
-            /^cell$/i.test(mcCh.name.trim())
-          )
-            return true;
-        }
-      } catch (ePwx) {}
-      try {
-        px = px.parent;
-      } catch (ePup) {
-        break;
-      }
-    }
-    return false;
-  }
-
-  var vi;
-  for (vi = 0; vi < leaves.length; vi++) {
-    var row = leaves[vi];
-    if (isChromePriceOrNav(row.text, row.node)) continue;
-    if (paywallLike && ancestorIsPaywallChipCell(row.node, 12)) {
-      pushSeen(chips, seenC, row.text);
-      continue;
-    }
-    var sRole = textStyleMarketingRole(row.node.textStyleId);
-    var nmRole = ancestorMarketingHint(row.node, 8);
-    if (sRole === "chip_hint" || nmRole === "chip_hint") {
-      if (paywallLike) pushSeen(chips, seenC, row.text);
-      continue;
-    }
-    if (sRole === "head" || nmRole === "head") pushSeen(headlines, seenH, row.text);
-    else if (sRole === "sub" || nmRole === "sub")
-      pushSeen(subtitles, seenS, row.text);
-  }
-
-  function benefitsLikeContainer(nm) {
-    var L = lowerHumanName(nm);
-    var short = String(nm != null ? nm : "").trim().toLowerCase();
-    if (/^benefits?$/.test(short) || /^features?$/.test(short)) return true;
-    return /\b(what'?s\s*included|whatsincluded|plan\s*benefits|premium\s*benefits|highlights?|perks?)\b/i.test(L);
-  }
-
-  function findBenefitsFrame(rootNd) {
-    var got = null;
-    function dq(nn) {
-      if (got || !nn || nn.visible === false) return;
-      var tp = nn.type;
-      if (
-        (tp === "FRAME" ||
-          tp === "GROUP" ||
-          tp === "COMPONENT" ||
-          tp === "INSTANCE") &&
-        benefitsLikeContainer(nn.name)
-      ) {
-        got = nn;
-        return;
-      }
-      if ("children" in nn) {
-        var chx = nn.children;
-        var d;
-        for (d = 0; d < chx.length; d++) dq(chx[d]);
-      }
-    }
-    dq(rootNd);
-    return got;
-  }
-
-  function dfsFirstText(node, mxDepth, dd) {
-    var dpd = dd != null ? dd : 0;
-    if (!node || node.visible === false) return null;
-    if (node.type === "TEXT") return node;
-    if (mxDepth != null && dpd >= mxDepth) return null;
-    if (!("children" in node)) return null;
-    var chy = node.children;
-    var p;
-    for (p = 0; p < chy.length; p++) {
-      var hit = dfsFirstText(chy[p], mxDepth, dpd + 1);
-      if (hit) return hit;
-    }
-    return null;
-  }
-
-  function chipsFromRowChildren(containerNd) {
-    var outRw = [];
-    if (!containerNd || containerNd.visible === false || !("children" in containerNd))
-      return outRw;
-    var rows = containerNd.children;
-    var ir;
-    for (ir = 0; ir < rows.length; ir++) {
-      var rw = rows[ir];
-      if (!rw || rw.visible === false) continue;
-      var tx = dfsFirstText(rw, 22, 0);
-      if (!tx) continue;
-      var str = flattenCopyOneLine(tx.characters);
-      if (!str || str.length < 2 || str.length > 260) continue;
-      if (isChromePriceOrNav(str, tx)) continue;
-      if (!pushSeen(chips, seenC, str)) continue;
-      outRw.push(str);
-    }
-    return outRw;
-  }
-
-  function chipsSweepDeepTexts(containerNd, capMx) {
-    var bag = [];
-    function wg(z) {
-      if (!z || z.visible === false) return;
-      if (capMx != null && bag.length >= capMx) return;
-      if (z.type === "TEXT" && typeof z.characters === "string") {
-        var s2 = flattenCopyOneLine(z.characters);
-        if (!s2 || s2.length < 3 || s2.length > 220) return;
-        if (isChromePriceOrNav(s2, z)) return;
-        var cyv = bboxCyCenter(z);
-        bag.push({ s: s2, cy: cyv != null ? cyv : 1e18 });
-      }
-      if ("children" in z) {
-        var kz = z.children;
-        var jz;
-        for (jz = 0; jz < kz.length; jz++) wg(kz[jz]);
-      }
-    }
-    wg(containerNd);
-    bag.sort(function (x, y) {
-      return x.cy - y.cy;
+  function sortTextsByY(list) {
+    list.sort(function (a, b) {
+      var ya = bboxCyCenter(a);
+      var yb = bboxCyCenter(b);
+      if (ya != null && yb != null && ya !== yb) return ya - yb;
+      if (ya != null && yb == null) return -1;
+      if (ya == null && yb != null) return 1;
+      return 0;
     });
-    var outD = [];
-    var qm;
-    for (qm = 0; qm < bag.length; qm++) {
-      if (pushSeen(chips, seenC, bag[qm].s)) outD.push(bag[qm].s);
-    }
-    var lim = typeof capMx === "number" ? capMx : 64;
-    if (outD.length > lim) return outD.slice(0, lim);
-    return outD;
   }
 
-  function nodeIsLikelyBenefitChipRow(nd) {
-    if (!nd || nd.visible === false) return false;
-    var tpR = nd.type;
-    if (tpR !== "INSTANCE" && tpR !== "COMPONENT") return false;
-    var nmR = String(nd.name != null ? nd.name : "").trim();
-    if (/^cell$/i.test(nmR)) return true;
-    try {
-      if (tpR === "INSTANCE" && nd.mainComponent) {
-        var mcn = nd.mainComponent.name;
-        if (typeof mcn === "string" && /^cell$/i.test(mcn.trim()))
-          return true;
+  function textFromNd(tn) {
+    if (!tn || tn.type !== "TEXT" || typeof tn.characters !== "string")
+      return "";
+    return flattenCopyOneLine(tn.characters);
+  }
+
+  function isStrictDescendantOf(ancestor, node) {
+    if (!ancestor || !node) return false;
+    var px = node.parent;
+    var guard = 0;
+    while (px && guard < 200) {
+      if (px === ancestor) return true;
+      try {
+        px = px.parent;
+      } catch (eA) {
+        break;
       }
-    } catch (eMcR) {}
+      guard++;
+    }
     return false;
   }
 
-  function findCellChipHolder(rootNd) {
-    var bestGot = null;
-    var bestCnt = 0;
-    function dfsHolder(nn) {
-      if (!nn || nn.visible === false) return;
-      if ("children" in nn && nn.children && nn.children.length >= 2) {
-        var chH = nn.children;
-        var ih;
-        var nCell = 0;
-        for (ih = 0; ih < chH.length; ih++) {
-          if (nodeIsLikelyBenefitChipRow(chH[ih])) nCell++;
-        }
-        if (nCell >= 2 && nCell > bestCnt) {
-          bestCnt = nCell;
-          bestGot = nn;
-        }
-      }
-      if ("children" in nn && nn.children) {
-        var jh;
-        for (jh = 0; jh < nn.children.length; jh++) dfsHolder(nn.children[jh]);
-      }
+  function findPaywallSubtitleDescription(contentNd, headerCtNd) {
+    if (!contentNd) return null;
+    var f1 = findNamedNodeDfs(contentNd, /^frame\s*1$/i);
+    if (f1) {
+      var inFr = [];
+      collectTextNamedSorted(f1, /^description$/i, inFr);
+      sortTextsByY(inFr);
+      if (inFr.length) return inFr[0];
     }
-    dfsHolder(rootNd);
-    return bestGot;
+    var allD = [];
+    collectTextNamedSorted(contentNd, /^description$/i, allD);
+    sortTextsByY(allD);
+    var k;
+    for (k = 0; k < allD.length; k++) {
+      if (headerCtNd && isStrictDescendantOf(headerCtNd, allD[k])) continue;
+      return allD[k];
+    }
+    return null;
   }
 
-  function subtitlesDropIfChipsOverlap() {
-    var dr;
-    for (dr = subtitles.length - 1; dr >= 0; dr--) {
-      var sk = flattenCopyOneLine(subtitles[dr]).toLowerCase();
-      if (seenC[sk]) {
-        subtitles.splice(dr, 1);
-        delete seenS[sk];
-      }
+  var reContent = /^content$/i;
+  var reHeaderCt = /^header\s*container$/i;
+  var reHeader = /^header$/i;
+  var reDescription = /^description$/i;
+
+  var contentRoot = findNamedNodeDfs(sceneRoot, reContent);
+  var searchRoot = contentRoot || sceneRoot;
+  var headerCt = contentRoot
+    ? findNamedNodeDfs(contentRoot, reHeaderCt)
+    : null;
+  if (!headerCt) headerCt = findNamedNodeDfs(sceneRoot, reHeaderCt);
+
+  var headerTexts = [];
+  if (headerCt) {
+    collectTextNamedSorted(headerCt, reHeader, headerTexts);
+    sortTextsByY(headerTexts);
+  }
+  if (headerTexts.length) {
+    var hi;
+    for (hi = 0; hi < headerTexts.length; hi++) {
+      var hs = textFromNd(headerTexts[hi]);
+      if (hs) pushSeen(headlines, seenH, hs);
     }
   }
 
   if (paywallLike) {
-    var bx = findBenefitsFrame(sceneRoot);
-    if (bx) {
-      var rowListed = chipsFromRowChildren(bx);
-      if (rowListed.length === 0) chipsSweepDeepTexts(bx, 56);
+    var descPayArr = [];
+    if (headerCt)
+      collectTextNamedSorted(headerCt, reDescription, descPayArr);
+    sortTextsByY(descPayArr);
+    var dpi;
+    for (dpi = 0; dpi < descPayArr.length; dpi++) {
+      var cs = textFromNd(descPayArr[dpi]);
+      if (cs) pushSeen(chips, seenC, cs);
     }
-    if (chips.length === 0) {
-      var cx = findCellChipHolder(sceneRoot);
-      if (cx) {
-        var rowsCell = chipsFromRowChildren(cx);
-        if (rowsCell.length === 0) chipsSweepDeepTexts(cx, 56);
-      }
-    }
-    subtitlesDropIfChipsOverlap();
-  }
-
-  function takenLineKey(line) {
-    var k = flattenCopyOneLine(line).toLowerCase();
-    return !!(seenH[k] || seenS[k] || seenC[k]);
-  }
-
-  function typographyFallbackGuess() {
-    var poolRaw = [];
-
-    function nearSameFs(a, b) {
-      return a != null && b != null && Math.abs(a - b) <= 1.001;
-    }
-
-    function uniqDescendingFs(samples) {
-      var mpFs = {};
-      var si;
-      for (si = 0; si < samples.length; si++) {
-        if (samples[si].fontSize != null && !isNaN(samples[si].fontSize))
-          mpFs[Math.round(samples[si].fontSize * 100)] =
-            samples[si].fontSize;
-      }
-      var keysFs = [];
-      var kgx;
-      for (kgx in mpFs) keysFs.push(mpFs[kgx]);
-      keysFs.sort(function (a2, b2) {
-        return b2 - a2;
-      });
-      var uniq = [];
-      var uq;
-      for (uq = 0; uq < keysFs.length; uq++) {
-        if (uq === 0 || keysFs[uq] !== keysFs[uq - 1]) uniq.push(keysFs[uq]);
-      }
-      return uniq;
-    }
-
-    var pi;
-    for (pi = 0; pi < leaves.length; pi++) {
-      var lv = leaves[pi];
-      if (takenLineKey(lv.text)) continue;
-      if (isChromePriceOrNav(lv.text, lv.node)) continue;
-      poolRaw.push({
-        text: lv.text,
-        fontSize: readTxtFontSz(lv.node),
-        cy: bboxCyCenter(lv.node),
-      });
-    }
-
-    poolRaw.sort(function (aR, bR) {
-      var ay = aR.cy != null ? aR.cy : 1e18;
-      var by = bR.cy != null ? bR.cy : 1e18;
-      if (ay !== by) return ay - by;
-      return aR.text.length - bR.text.length;
-    });
-
-    var rootBox = readSceneRootBounds(sceneRoot);
-    var topCut = rootBox ? rootBox.y + rootBox.h * 0.74 : Infinity;
-    var payTopBand = rootBox ? rootBox.y + rootBox.h * 0.38 : Infinity;
-
-    var fsUniqSort = uniqDescendingFs(poolRaw);
-    var Htier = fsUniqSort.length ? fsUniqSort[0] : null;
-
-    if (Htier != null && headlines.length === 0) {
-      var headPick = [];
-
-      function collectHeadCand() {
-        var ik;
-        for (ik = 0; ik < poolRaw.length; ik++) {
-          var pr = poolRaw[ik];
-          if (!nearSameFs(pr.fontSize, Htier)) continue;
-          if (paywallLike && pr.cy != null && pr.cy > payTopBand) continue;
-          if (onboardingLike && pr.cy != null && pr.cy > topCut) continue;
-          if (pr.text.length > 640) continue;
-          headPick.push(pr);
-        }
-        headPick.sort(function (qa, qb) {
-          return (qa.cy != null ? qa.cy : 0) - (qb.cy != null ? qb.cy : 0);
-        });
-        var capN = onboardingLike ? 3 : paywallLike ? 4 : 2;
-        var hm;
-        for (hm = 0; hm < headPick.length && hm < capN; hm++)
-          pushSeen(headlines, seenH, headPick[hm].text);
-      }
-
-      collectHeadCand();
-    }
-
-    if (
-      subtitles.length === 0 &&
-      fsUniqSort.length >= 2 &&
-      Htier != null
-    ) {
-      var Stier = fsUniqSort[1];
-      if (Htier - Stier >= 1) {
-        var hx;
-        for (hx = 0; hx < poolRaw.length && subtitles.length < 10; hx++) {
-          var prx = poolRaw[hx];
-          if (!nearSameFs(prx.fontSize, Stier)) continue;
-          if (prx.text.length > 1200) continue;
-          pushSeen(subtitles, seenS, prx.text);
-        }
-      }
-    }
-
-    if (
-      onboardingLike &&
-      subtitles.length === 0 &&
-      headlines.length > 0 &&
-      poolRaw.length
-    ) {
-      var hk = headlines[0].toLowerCase();
-      var minHeadCy = Infinity;
-      var ii;
-      for (ii = 0; ii < poolRaw.length; ii++) {
-        if (flattenCopyOneLine(poolRaw[ii].text).toLowerCase() === hk && poolRaw[ii].cy != null)
-          minHeadCy = Math.min(minHeadCy, poolRaw[ii].cy);
-      }
-      var jj;
-      for (jj = 0; jj < poolRaw.length; jj++) {
-        if (
-          flattenCopyOneLine(poolRaw[jj].text).toLowerCase() === hk ||
-          subtitles.length >= 5
-        )
-          continue;
-        if (poolRaw[jj].cy != null && minHeadCy !== Infinity && poolRaw[jj].cy < minHeadCy + 36)
-          continue;
-        if (poolRaw[jj].text.length > 1200) continue;
-        pushSeen(subtitles, seenS, poolRaw[jj].text);
-      }
-    }
-
-    if (
-      onboardingLike &&
-      headlines.length === 0 &&
-      subtitles.length === 0 &&
-      poolRaw.length >= 1
-    ) {
-      pushSeen(headlines, seenH, poolRaw[0].text);
-      if (poolRaw.length >= 2) pushSeen(subtitles, seenS, poolRaw[1].text);
-    }
-
-    if (paywallLike && subtitles.length === 0 && fsUniqSort.length >= 2) {
-      var St2 = fsUniqSort[1];
-      var qq;
-      for (qq = 0; qq < poolRaw.length && subtitles.length < 6; qq++) {
-        var prq = poolRaw[qq];
-        if (!nearSameFs(prq.fontSize, St2)) continue;
-        if (flattenCopyOneLine(prq.text).length > 840) continue;
-        pushSeen(subtitles, seenS, prq.text);
-      }
+    var subNd = findPaywallSubtitleDescription(searchRoot, headerCt);
+    var subPay = textFromNd(subNd);
+    if (subPay) pushSeen(subtitles, seenS, subPay);
+  } else {
+    var descOb = [];
+    if (headerCt) collectTextNamedSorted(headerCt, reDescription, descOb);
+    sortTextsByY(descOb);
+    if (descOb.length) {
+      var ds = textFromNd(descOb[0]);
+      if (ds) pushSeen(subtitles, seenS, ds);
     }
   }
-
-  typographyFallbackGuess();
 
   headlines = headlines.slice(0, 14);
   subtitles = subtitles.slice(0, 16);
