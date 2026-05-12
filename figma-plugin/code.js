@@ -823,9 +823,9 @@ function lowerHumanName(nm) {
     .trim();
 }
 
-function flattenCopyOneLine(s) {
+function normalizeScreenCopyText(s) {
   if (!s || typeof s !== "string") return "";
-  return s.replace(/\r\n|\r|\n/g, " ").replace(/\s+/g, " ").trim();
+  return s.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
 }
 
 function bboxCyCenter(nd) {
@@ -849,7 +849,7 @@ function extractScreenCopy(sceneRoot, slug) {
   var seenC = {};
 
   function pushSeen(arr, bucket, txt) {
-    var t = flattenCopyOneLine(txt);
+    var t = normalizeScreenCopyText(txt);
     if (!t) return false;
     var ky = t.toLowerCase();
     if (bucket[ky]) return false;
@@ -902,7 +902,7 @@ function extractScreenCopy(sceneRoot, slug) {
   function textFromNd(tn) {
     if (!tn || tn.type !== "TEXT" || typeof tn.characters !== "string")
       return "";
-    return flattenCopyOneLine(tn.characters);
+    return normalizeScreenCopyText(tn.characters);
   }
 
   function isStrictDescendantOf(ancestor, node) {
@@ -1004,6 +1004,19 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
   var titles = [];
   var subtitles = [];
   var chips = [];
+  var seenT = {};
+  var seenS = {};
+  var seenC = {};
+
+  function tryPush(arr, bucket, raw) {
+    var t = normalizeScreenCopyText(raw);
+    if (!t) return;
+    var k = t.toLowerCase();
+    if (bucket[k]) return;
+    bucket[k] = true;
+    arr.push(t);
+  }
+
   var mi;
   var list = mainScreensCopy || [];
   for (mi = 0; mi < list.length; mi++) {
@@ -1012,17 +1025,17 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
     var hA = ent.headlines;
     if (hA && hA.length) {
       var hi;
-      for (hi = 0; hi < hA.length; hi++) titles.push(hA[hi]);
+      for (hi = 0; hi < hA.length; hi++) tryPush(titles, seenT, hA[hi]);
     }
     var sA = ent.subtitles;
     if (sA && sA.length) {
       var si;
-      for (si = 0; si < sA.length; si++) subtitles.push(sA[si]);
+      for (si = 0; si < sA.length; si++) tryPush(subtitles, seenS, sA[si]);
     }
     var cA = ent.chips;
     if (cA && cA.length) {
       var ci;
-      for (ci = 0; ci < cA.length; ci++) chips.push(cA[ci]);
+      for (ci = 0; ci < cA.length; ci++) tryPush(chips, seenC, cA[ci]);
     }
   }
   return { titles: titles, subtitles: subtitles, chips: chips };
