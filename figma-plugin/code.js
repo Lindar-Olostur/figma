@@ -1027,10 +1027,47 @@ function extractScreenCopy(sceneRoot, slug) {
 
   var leaves = leafTexts(sceneRoot);
 
+  function ancestorIsPaywallChipCell(txtNd, ancCap) {
+    if (!paywallLike || !txtNd) return false;
+    var px = txtNd.parent;
+    var ux;
+    var lim = typeof ancCap === "number" ? ancCap : 12;
+    for (ux = 0; ux < lim && px; ux++) {
+      try {
+        var tpA = px.type;
+        var nmA = typeof px.name === "string" ? px.name.trim() : "";
+        if (
+          (tpA === "INSTANCE" || tpA === "COMPONENT") &&
+          /^cell$/i.test(nmA)
+        )
+          return true;
+        if (tpA === "INSTANCE") {
+          var mcCh = px.mainComponent;
+          if (
+            mcCh &&
+            typeof mcCh.name === "string" &&
+            /^cell$/i.test(mcCh.name.trim())
+          )
+            return true;
+        }
+      } catch (ePwx) {}
+      try {
+        px = px.parent;
+      } catch (ePup) {
+        break;
+      }
+    }
+    return false;
+  }
+
   var vi;
   for (vi = 0; vi < leaves.length; vi++) {
     var row = leaves[vi];
     if (isChromePriceOrNav(row.text, row.node)) continue;
+    if (paywallLike && ancestorIsPaywallChipCell(row.node, 12)) {
+      pushSeen(chips, seenC, row.text);
+      continue;
+    }
     var sRole = textStyleMarketingRole(row.node.textStyleId);
     var nmRole = ancestorMarketingHint(row.node, 8);
     if (sRole === "chip_hint" || nmRole === "chip_hint") {
@@ -1141,12 +1178,73 @@ function extractScreenCopy(sceneRoot, slug) {
     return outD;
   }
 
+  function nodeIsLikelyBenefitChipRow(nd) {
+    if (!nd || nd.visible === false) return false;
+    var tpR = nd.type;
+    if (tpR !== "INSTANCE" && tpR !== "COMPONENT") return false;
+    var nmR = String(nd.name != null ? nd.name : "").trim();
+    if (/^cell$/i.test(nmR)) return true;
+    try {
+      if (tpR === "INSTANCE" && nd.mainComponent) {
+        var mcn = nd.mainComponent.name;
+        if (typeof mcn === "string" && /^cell$/i.test(mcn.trim()))
+          return true;
+      }
+    } catch (eMcR) {}
+    return false;
+  }
+
+  function findCellChipHolder(rootNd) {
+    var bestGot = null;
+    var bestCnt = 0;
+    function dfsHolder(nn) {
+      if (!nn || nn.visible === false) return;
+      if ("children" in nn && nn.children && nn.children.length >= 2) {
+        var chH = nn.children;
+        var ih;
+        var nCell = 0;
+        for (ih = 0; ih < chH.length; ih++) {
+          if (nodeIsLikelyBenefitChipRow(chH[ih])) nCell++;
+        }
+        if (nCell >= 2 && nCell > bestCnt) {
+          bestCnt = nCell;
+          bestGot = nn;
+        }
+      }
+      if ("children" in nn && nn.children) {
+        var jh;
+        for (jh = 0; jh < nn.children.length; jh++) dfsHolder(nn.children[jh]);
+      }
+    }
+    dfsHolder(rootNd);
+    return bestGot;
+  }
+
+  function subtitlesDropIfChipsOverlap() {
+    var dr;
+    for (dr = subtitles.length - 1; dr >= 0; dr--) {
+      var sk = flattenCopyOneLine(subtitles[dr]).toLowerCase();
+      if (seenC[sk]) {
+        subtitles.splice(dr, 1);
+        delete seenS[sk];
+      }
+    }
+  }
+
   if (paywallLike) {
     var bx = findBenefitsFrame(sceneRoot);
     if (bx) {
       var rowListed = chipsFromRowChildren(bx);
       if (rowListed.length === 0) chipsSweepDeepTexts(bx, 56);
     }
+    if (chips.length === 0) {
+      var cx = findCellChipHolder(sceneRoot);
+      if (cx) {
+        var rowsCell = chipsFromRowChildren(cx);
+        if (rowsCell.length === 0) chipsSweepDeepTexts(cx, 56);
+      }
+    }
+    subtitlesDropIfChipsOverlap();
   }
 
   function takenLineKey(line) {
