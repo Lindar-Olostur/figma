@@ -127,7 +127,7 @@
 <body>
 
   <h2>DSL Exporter</h2>
-  <p class="subtitle">Экраны main flow (0.1.x), растры в zip; иконка App Store — слой «app icon without alpha», ~1024px JPEG в assets/app/1024.jpeg.</p>
+  <p class="subtitle">Экраны 0.1.1 → launch, 0.1.2–0.1.4 → ob1–ob3, 0.1.5 → paywall + paywallPad; AppIcon.appiconset (1024.jpg + Contents.json). JSON: деревья экранов для вёрстки.</p>
 
   <button class="btn btn-primary" id="btnExport">⬇ Export figma-export.zip</button>
   <button class="btn btn-secondary" id="btnClose">Закрыть</button>
@@ -195,8 +195,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       zip.file("figma-export.json", JSON.stringify(data, null, 2));
       for (let i = 0; i < svgs.length; i++) {
         const s = svgs[i];
-        const folderName = sanitizeAssetCategory(s.category);
-        zip.file("assets/" + folderName + "/" + s.fileName, decodeBase64ToUint8(s.base64));
+        const sub =
+          s.bundlePath !== undefined &&
+          s.bundlePath !== null &&
+          String(s.bundlePath).trim() !== ""
+            ? String(s.bundlePath).trim().replace(/^\/+|\/+$/g, "")
+            : sanitizeAssetCategory(s.category);
+        zip.file(
+          "assets/" + sub + "/" + s.fileName,
+          decodeBase64ToUint8(s.base64)
+        );
+      }
+      if (data.appIcon && data.appIcon.exported && data.appIcon.contentsJson) {
+        zip.file(
+          "assets/AppIcon.appiconset/Contents.json",
+          data.appIcon.contentsJson
+        );
       }
       const blob = await zip.generateAsync({
         type: "blob",
@@ -247,7 +261,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const svgs = msg.svgs || [];
         const svgErrors = msg.svgErrors || [];
 
-        addLog(`✅ Растровые ассеты: ${meta.illustrationsCount}`, "success");
+        addLog(`✅ Растровые ассеты: ${meta.rasterAssetCount}`, "success");
 
         for (let e = 0; e < svgErrors.length; e++) {
           addLog("⚠️ Ассет: " + svgErrors[e], "error");

@@ -1,6 +1,6 @@
 # DSL Exporter (Figma plugin)
 
-Каталог **`figma-plugin/`** — плагин Figma для экспорта деревьев экранов main flow, растров (PNG/JPEG) и архива **`figma-export.zip`** (без отдельной выгрузки цветов, типографики и иконок из UI Kit).
+Экспорт: **`AppIcon.appiconset`** (`1024.jpg` + `Contents.json` в Xcode-формате), растры **`launch`**, **`ob1`–`ob3`**, **`paywall`**, **`paywallPad`** (оба с фрейма **0.1.5**), и **`figma-export.json`** — полные деревья узлов (`mainScreens[].tree`) для вёрстки. Список страниц и токены цветов/шрифтов не выгружаются.
 
 ## Импорт в Figma
 

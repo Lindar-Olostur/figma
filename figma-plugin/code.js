@@ -343,12 +343,29 @@ function findPage(alias) {
   return null;
 }
 
+var APP_ICON_CONTENTS_JSON = [
+  "{",
+  '  "images" : [',
+  "    {",
+  '      "filename" : "1024.jpg",',
+  '      "idiom" : "universal",',
+  '      "platform" : "ios",',
+  '      "size" : "1024x1024"',
+  "    }",
+  "  ],",
+  '  "info" : {',
+  '    "author" : "xcode",',
+  "    \"version\" : 1",
+  "  }",
+  "}",
+].join("\n");
+
 var MAIN_FLOW_SLOTS = [
   {
     version: "0.1.1",
-    slug: "splash",
-    titleRu: "splash",
-    pngStem: "splash",
+    slug: "launch",
+    titleRu: "launch",
+    pngStem: "launch",
     rasterSource: "fullScreen",
   },
   {
@@ -379,6 +396,13 @@ var MAIN_FLOW_SLOTS = [
     pngStem: "paywall",
     rasterSource: "imageFill",
   },
+  {
+    version: "0.1.5",
+    slug: "paywallPad",
+    titleRu: "paywallPad",
+    pngStem: "paywallPad",
+    rasterSource: "imageFill",
+  },
 ];
 
 function slotFromFlowScreenName(rawName) {
@@ -406,8 +430,14 @@ function discoverMainFlowScreenNodes(mainPage) {
   function dfs(node) {
     if (!node) return;
     var slot = slotFromFlowScreenName(node.name);
-    if (slot && matchableScreenContainer(node) && !bySlug[slot.slug]) {
-      bySlug[slot.slug] = node;
+    if (slot && matchableScreenContainer(node)) {
+      var si;
+      for (si = 0; si < MAIN_FLOW_SLOTS.length; si++) {
+        var def = MAIN_FLOW_SLOTS[si];
+        if (def.version === slot.version && !bySlug[def.slug]) {
+          bySlug[def.slug] = node;
+        }
+      }
     }
     if ("children" in node) {
       var ch = node.children;
@@ -927,15 +957,10 @@ function rasterItemMainAppIcon1024Jpeg(mainPage) {
     nodeId: nd.id,
     figmaName: nd.name,
     fileName: "1024",
-    category: "app",
+    bundlePath: "AppIcon.appiconset",
+    category: "appIcon",
     rasterProfile: "appIconJpeg1024",
   };
-}
-
-function getPages() {
-  return figma.root.children.map(function (p) {
-    return { id: p.id, name: p.name };
-  });
 }
 
 figma.showUI(__html__, { width: 400, height: 380 });
@@ -944,20 +969,18 @@ figma.ui.onmessage = function (msg) {
   if (msg.type === "export") {
     (function handleExport() {
       try {
-        var pages = getPages();
         var mainPageResolved = findPage("main");
         var flowExport = buildMainFlowScreensExport(mainPageResolved);
-        var illustrations = flowExport.rasterTargets.slice();
+        var rasterQueue = flowExport.rasterTargets.slice();
         var appIconRaster = rasterItemMainAppIcon1024Jpeg(mainPageResolved);
         if (appIconRaster) {
-          illustrations.push(appIconRaster);
+          rasterQueue.push(appIconRaster);
         }
 
         var result = {
           version: "1.0",
           exportedAt: new Date().toISOString(),
           fileName: figma.root.name,
-          pages: pages,
           mainScreens: flowExport.mainScreens,
           mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
           appIcon: appIconRaster
@@ -965,12 +988,13 @@ figma.ui.onmessage = function (msg) {
                 exported: true,
                 figmaNodeId: appIconRaster.nodeId,
                 figmaName: appIconRaster.figmaName,
-                zipPath: "assets/app/1024.jpeg",
+                zipPathImage: "assets/AppIcon.appiconset/1024.jpg",
+                zipPathContents: "assets/AppIcon.appiconset/Contents.json",
+                contentsJson: APP_ICON_CONTENTS_JSON,
               }
             : { exported: false },
-          illustrations: illustrations,
           meta: {
-            illustrationsCount: illustrations.length,
+            rasterAssetCount: rasterQueue.length,
             mainScreensFound: flowExport.mainScreens.length,
             mainScreensExpected: MAIN_FLOW_SLOTS.length,
             mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
@@ -989,8 +1013,12 @@ figma.ui.onmessage = function (msg) {
             mainAssetFolders: (function () {
               var o = {};
               var qi;
-              for (qi = 0; qi < illustrations.length; qi++) {
-                var ckey = illustrations[qi].category || "misc";
+              for (qi = 0; qi < rasterQueue.length; qi++) {
+                var it = rasterQueue[qi];
+                var ckey =
+                  it.bundlePath && String(it.bundlePath).trim() !== ""
+                    ? String(it.bundlePath).trim()
+                    : it.category || "misc";
                 o[ckey] = (o[ckey] || 0) + 1;
               }
               return o;
@@ -1001,7 +1029,7 @@ figma.ui.onmessage = function (msg) {
         var svgList = [];
         var svgErrors = [];
         var usedByCategory = {};
-        var toExport = illustrations;
+        var toExport = rasterQueue;
 
         function finish() {
           figma.ui.postMessage({
@@ -1078,17 +1106,30 @@ figma.ui.onmessage = function (msg) {
                   tryTarget();
                   return;
                 }
+                var nameExt =
+                  ext === "jpeg" &&
+                  item.rasterProfile === "appIconJpeg1024"
+                    ? "jpg"
+                    : ext;
+                var groupKey =
+                  item.bundlePath && String(item.bundlePath).trim() !== ""
+                    ? String(item.bundlePath).trim()
+                    : item.category || "misc";
                 var fname = uniqueAssetDownloadNameGrouped(
                   usedByCategory,
-                  item.category || "misc",
+                  groupKey,
                   item.fileName,
-                  ext
+                  nameExt
                 );
-                svgList.push({
+                var entry = {
                   fileName: fname,
                   base64: b64,
                   category: item.category || "misc",
-                });
+                };
+                if (item.bundlePath && String(item.bundlePath).trim() !== "") {
+                  entry.bundlePath = String(item.bundlePath).trim();
+                }
+                svgList.push(entry);
                 done();
               }
               if (useJpeg1024) {
