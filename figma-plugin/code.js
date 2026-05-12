@@ -828,6 +828,8 @@ function normalizeScreenCopyText(s) {
   return s.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
 }
 
+var ROLLUP_FIXED_SUBTITLE = "Subscribe to unlock all the features";
+
 function bboxCyCenter(nd) {
   if (!nd || typeof nd.absoluteBoundingBox !== "object" || !nd.absoluteBoundingBox)
     return null;
@@ -967,15 +969,76 @@ function extractScreenCopy(sceneRoot, slug) {
   }
 
   if (paywallLike) {
-    var descPayArr = [];
-    if (headerCt)
-      collectTextNamedSorted(headerCt, reDescription, descPayArr);
-    sortTextsByY(descPayArr);
-    var dpi;
-    for (dpi = 0; dpi < descPayArr.length; dpi++) {
-      var cs = textFromNd(descPayArr[dpi]);
-      if (cs) pushSeen(chips, seenC, cs);
+    var fixedChipSkip = ROLLUP_FIXED_SUBTITLE.toLowerCase();
+
+    function nodeIsCell(nd) {
+      if (!nd || nd.visible === false) return false;
+      var tp = nd.type;
+      if (tp !== "INSTANCE" && tp !== "COMPONENT") return false;
+      if (/^cell$/i.test(String(nd.name != null ? nd.name : "").trim()))
+        return true;
+      try {
+        if (tp === "INSTANCE" && nd.mainComponent) {
+          var mnm = nd.mainComponent.name;
+          if (typeof mnm === "string" && /^cell$/i.test(mnm.trim())) return true;
+        }
+      } catch (eCl) {}
+      return false;
     }
+
+    function dfsFirstTextCell(node, mxDepth, dd) {
+      var dpd = dd != null ? dd : 0;
+      if (!node || node.visible === false) return null;
+      if (node.type === "TEXT") return node;
+      if (mxDepth != null && dpd >= mxDepth) return null;
+      if (!("children" in node)) return null;
+      var ch = node.children;
+      var q;
+      for (q = 0; q < ch.length; q++) {
+        var ht = dfsFirstTextCell(ch[q], mxDepth, dpd + 1);
+        if (ht) return ht;
+      }
+      return null;
+    }
+
+    function textFromCellNd(cel) {
+      var descIn = [];
+      collectTextNamedSorted(cel, reDescription, descIn);
+      if (descIn.length) {
+        sortTextsByY(descIn);
+        return textFromNd(descIn[0]);
+      }
+      var ft = dfsFirstTextCell(cel, 28, 0);
+      return ft ? textFromNd(ft) : "";
+    }
+
+    var cellsAcc = [];
+    function gatherCells(nd) {
+      if (!nd || nd.visible === false) return;
+      if (nodeIsCell(nd)) cellsAcc.push(nd);
+      if ("children" in nd) {
+        var gc = nd.children;
+        var g;
+        for (g = 0; g < gc.length; g++) gatherCells(gc[g]);
+      }
+    }
+    gatherCells(headerCt || sceneRoot);
+    cellsAcc.sort(function (a, b) {
+      var ac = bboxCyCenter(a);
+      var bc = bboxCyCenter(b);
+      if (ac != null && bc != null && ac !== bc) return ac - bc;
+      if (ac != null && bc == null) return -1;
+      if (ac == null && bc != null) return 1;
+      return 0;
+    });
+    var cx;
+    for (cx = 0; cx < cellsAcc.length; cx++) {
+      var cs = textFromCellNd(cellsAcc[cx]);
+      if (!cs) continue;
+      if (normalizeScreenCopyText(cs).toLowerCase() === fixedChipSkip) continue;
+      pushSeen(chips, seenC, cs);
+    }
+
     var subNd = findPaywallSubtitleDescription(searchRoot, headerCt);
     var subPay = textFromNd(subNd);
     if (subPay) pushSeen(subtitles, seenS, subPay);
@@ -1005,8 +1068,8 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
   var subtitles = [];
   var chips = [];
   var seenT = {};
-  var seenS = {};
   var seenC = {};
+  var fixedLow = ROLLUP_FIXED_SUBTITLE.toLowerCase();
 
   function tryPush(arr, bucket, raw) {
     var t = normalizeScreenCopyText(raw);
@@ -1017,8 +1080,8 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
     arr.push(t);
   }
 
-  var mi;
   var list = mainScreensCopy || [];
+  var mi;
   for (mi = 0; mi < list.length; mi++) {
     var ent = list[mi];
     if (!ent) continue;
@@ -1027,17 +1090,48 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
       var hi;
       for (hi = 0; hi < hA.length; hi++) tryPush(titles, seenT, hA[hi]);
     }
-    var sA = ent.subtitles;
-    if (sA && sA.length) {
-      var si;
-      for (si = 0; si < sA.length; si++) tryPush(subtitles, seenS, sA[si]);
+  }
+
+  function entBySlug(slug) {
+    var sx;
+    for (sx = 0; sx < list.length; sx++) {
+      if (list[sx] && list[sx].slug === slug) return list[sx];
     }
-    var cA = ent.chips;
-    if (cA && cA.length) {
-      var ci;
-      for (ci = 0; ci < cA.length; ci++) tryPush(chips, seenC, cA[ci]);
+    return null;
+  }
+
+  function firstSubtitle(ent) {
+    if (!ent || !ent.subtitles || !ent.subtitles.length) return null;
+    return normalizeScreenCopyText(ent.subtitles[0]);
+  }
+
+  var e1 = entBySlug("onboarding_1");
+  var e2 = entBySlug("onboarding_2");
+  var e3 = entBySlug("onboarding_3");
+  var u1 = firstSubtitle(e1);
+  var u2 = firstSubtitle(e2);
+  var u3 = firstSubtitle(e3);
+  if (u1) subtitles.push(u1);
+  if (u2) subtitles.push(u2);
+  if (u3) subtitles.push(u3);
+  if (subtitles.length > 3) subtitles = subtitles.slice(0, 3);
+  subtitles.push(ROLLUP_FIXED_SUBTITLE);
+
+  for (mi = 0; mi < list.length; mi++) {
+    var entCh = list[mi];
+    if (!entCh) continue;
+    if (entCh.slug !== "paywall" && entCh.slug !== "paywallPad") continue;
+    var cA = entCh.chips;
+    if (!cA || !cA.length) continue;
+    var ci;
+    for (ci = 0; ci < cA.length; ci++) {
+      var ct = normalizeScreenCopyText(cA[ci]);
+      if (!ct) continue;
+      if (ct.toLowerCase() === fixedLow) continue;
+      tryPush(chips, seenC, cA[ci]);
     }
   }
+
   return { titles: titles, subtitles: subtitles, chips: chips };
 }
 
