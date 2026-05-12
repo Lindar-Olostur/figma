@@ -362,56 +362,107 @@ var APP_ICON_CONTENTS_JSON = [
 
 var MAIN_FLOW_SLOTS = [
   {
-    version: "0.1.1",
+    schemaVersion: "0.1.1",
     slug: "launch",
     titleRu: "launch",
     pngStem: "launch",
     rasterSource: "fullScreen",
+    matchIncludes: ["launch", "splash", "0.1.1"],
+    matchExcludes: [],
   },
   {
-    version: "0.1.2",
+    schemaVersion: "0.1.2",
     slug: "onboarding_1",
     titleRu: "первый экран онбординга",
     pngStem: "ob1",
     rasterSource: "fullFrameMatch",
+    matchIncludes: ["ob1", "onboarding1", "onboarding_1", "0.1.2"],
+    matchExcludes: [],
   },
   {
-    version: "0.1.3",
+    schemaVersion: "0.1.3",
     slug: "onboarding_2",
     titleRu: "второй экран онбординга",
     pngStem: "ob2",
     rasterSource: "fullFrameMatch",
+    matchIncludes: ["ob2", "onboarding2", "onboarding_2", "0.1.3"],
+    matchExcludes: [],
   },
   {
-    version: "0.1.4",
+    schemaVersion: "0.1.4",
     slug: "onboarding_3",
     titleRu: "третий экран онбординга",
     pngStem: "ob3",
     rasterSource: "fullFrameMatch",
+    matchIncludes: ["ob3", "onboarding3", "onboarding_3", "0.1.4"],
+    matchExcludes: [],
   },
   {
-    version: "0.1.5",
+    schemaVersion: "0.1.5",
     slug: "paywall",
     titleRu: "paywall",
     pngStem: "paywall",
     rasterSource: "fullFrameMatch",
+    matchIncludes: ["paywall", "0.1.5"],
+    matchExcludes: [
+      "paywallpad",
+      "paywall_pad",
+      "paywallipad",
+      "paywall_ipad",
+      "ipadpaywall",
+    ],
   },
   {
-    version: "0.1.6",
+    schemaVersion: "0.1.6",
     slug: "paywallPad",
     titleRu: "paywallPad",
     pngStem: "paywallPad",
     rasterSource: "fullFrameMatch",
+    matchIncludes: [
+      "paywallpad",
+      "paywall_pad",
+      "paywallipad",
+      "paywall_ipad",
+      "ipadpaywall",
+      "0.1.6",
+    ],
+    matchExcludes: [],
   },
 ];
 
-function slotFromFlowScreenName(rawName) {
-  var name = String(rawName != null ? rawName : "").trim();
+function aliasMatchesNormalized(n, alias) {
+  if (!alias) return false;
+  if (/^[0-9]+(\.[0-9]+)+$/.test(alias)) {
+    var esc = alias.replace(/\./g, "\\.");
+    return new RegExp("^" + esc + "($|[^0-9])").test(n);
+  }
+  if (/^ob[123]$/.test(alias)) {
+    return new RegExp("^" + alias + "(?![0-9])").test(n);
+  }
+  return n.indexOf(alias) !== -1;
+}
+
+function frameMatchesDiscovery(nameRaw, slot) {
+  var n = normalize(nameRaw);
+  var k;
+  for (k = 0; k < slot.matchExcludes.length; k++) {
+    var ex = normalize(slot.matchExcludes[k]);
+    if (ex && aliasMatchesNormalized(n, ex)) return false;
+  }
+  var j;
+  for (j = 0; j < slot.matchIncludes.length; j++) {
+    var inc = normalize(slot.matchIncludes[j]);
+    if (aliasMatchesNormalized(n, inc)) return true;
+  }
+  return false;
+}
+
+function findSlotForFrameName(nameRaw) {
   var i;
   for (i = 0; i < MAIN_FLOW_SLOTS.length; i++) {
-    var v = MAIN_FLOW_SLOTS[i].version;
-    var re = new RegExp("^" + v.replace(/\./g, "\\.") + "(\\b|[\\s\\-–—:]|$)");
-    if (re.test(name)) return MAIN_FLOW_SLOTS[i];
+    if (frameMatchesDiscovery(nameRaw, MAIN_FLOW_SLOTS[i])) {
+      return MAIN_FLOW_SLOTS[i];
+    }
   }
   return null;
 }
@@ -429,7 +480,7 @@ function discoverMainFlowScreenNodes(mainPage) {
 
   function dfs(node) {
     if (!node) return;
-    var slot = slotFromFlowScreenName(node.name);
+    var slot = findSlotForFrameName(node.name);
     if (slot && matchableScreenContainer(node) && !bySlug[slot.slug]) {
       bySlug[slot.slug] = node;
     }
@@ -784,7 +835,7 @@ function buildMainFlowScreensExport(mainPage) {
     var rt = rp.target;
     out.mainScreens.push({
       slug: cfg.slug,
-      schemaVersion: cfg.version,
+      schemaVersion: cfg.schemaVersion,
       titleRu: cfg.titleRu,
       figmaNodeId: matched.id,
       figmaName: matched.name,
