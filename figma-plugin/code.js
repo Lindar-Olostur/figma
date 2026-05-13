@@ -631,9 +631,35 @@ function serializePaintForJson(paint) {
       opacity: paint.opacity != null ? paint.opacity : 1,
     };
   }
+  if (
+    paint.type === "GRADIENT_LINEAR" ||
+    paint.type === "GRADIENT_RADIAL" ||
+    paint.type === "GRADIENT_ANGULAR" ||
+    paint.type === "GRADIENT_DIAMOND"
+  ) {
+    var go = {
+      type: paint.type,
+      opacity: paint.opacity != null ? paint.opacity : 1,
+    };
+    if (paint.gradientStops && paint.gradientStops.length) {
+      go.gradientStops = [];
+      var gi;
+      for (gi = 0; gi < paint.gradientStops.length; gi++) {
+        var gs = paint.gradientStops[gi];
+        var gc = gs.color;
+        go.gradientStops.push({
+          position: gs.position,
+          color: toHex(gc.r, gc.g, gc.b),
+          opacity: typeof gc.a === "number" ? gc.a : 1,
+        });
+      }
+    }
+    if (paint.gradientTransform && paint.gradientTransform.length >= 2) {
+      go.gradientTransform = mtx2dToArr(paint.gradientTransform);
+    }
+    return go;
+  }
   if (paint.type === "IMAGE") return { type: "IMAGE" };
-  if (paint.type === "GRADIENT_LINEAR" || paint.type === "GRADIENT_RADIAL")
-    return { type: paint.type };
   return { type: paint.type };
 }
 
@@ -1135,12 +1161,156 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
   return { titles: titles, subtitles: subtitles, chips: chips };
 }
 
+function pickContinueButtonHost(textNode) {
+  var p = textNode.parent;
+  var steps = 0;
+  var lastFrameLike = null;
+  while (p && steps < 18) {
+    var tp = p.type;
+    if (
+      tp === "FRAME" ||
+      tp === "COMPONENT" ||
+      tp === "INSTANCE" ||
+      tp === "RECTANGLE" ||
+      tp === "ELLIPSE"
+    ) {
+      lastFrameLike = p;
+      try {
+        if ("fills" in p && p.fills !== figma.mixed && p.fills && p.fills.length) {
+          var q;
+          for (q = 0; q < p.fills.length; q++) {
+            if (p.fills[q].visible !== false) return p;
+          }
+        }
+      } catch (eF) {}
+    }
+    try {
+      p = p.parent;
+    } catch (eU) {
+      break;
+    }
+    steps++;
+  }
+  return lastFrameLike;
+}
+
+function findContinueTextDfs(root, out) {
+  if (!root || root.visible === false) return;
+  if (root.type === "TEXT" && typeof root.characters === "string") {
+    if (normalizeScreenCopyText(root.characters).toLowerCase() === "continue")
+      out.push(root);
+  }
+  if ("children" in root) {
+    var ch = root.children;
+    var i;
+    for (i = 0; i < ch.length; i++) findContinueTextDfs(ch[i], out);
+  }
+}
+
+function readCornerRadiiNode(node) {
+  var o = {};
+  if (!node) return o;
+  try {
+    if ("cornerRadius" in node && typeof node.cornerRadius === "number")
+      o.cornerRadius = node.cornerRadius;
+    if ("topLeftRadius" in node && typeof node.topLeftRadius === "number")
+      o.topLeftRadius = node.topLeftRadius;
+    if ("topRightRadius" in node && typeof node.topRightRadius === "number")
+      o.topRightRadius = node.topRightRadius;
+    if ("bottomLeftRadius" in node && typeof node.bottomLeftRadius === "number")
+      o.bottomLeftRadius = node.bottomLeftRadius;
+    if ("bottomRightRadius" in node && typeof node.bottomRightRadius === "number")
+      o.bottomRightRadius = node.bottomRightRadius;
+  } catch (eCr) {}
+  return o;
+}
+
+function readLayoutSizeNode(node) {
+  var w = null;
+  var h = null;
+  try {
+    if ("width" in node && typeof node.width === "number") w = node.width;
+    if ("height" in node && typeof node.height === "number") h = node.height;
+  } catch (eSz) {}
+  if (w != null && h != null) return { width: w, height: h };
+  try {
+    if ("absoluteBoundingBox" in node && node.absoluteBoundingBox) {
+      var b = node.absoluteBoundingBox;
+      if (typeof b.width === "number" && typeof b.height === "number")
+        return { width: b.width, height: b.height };
+    }
+  } catch (eB) {}
+  return { width: w, height: h };
+}
+
+function extractContinueButton012Spec(screenRoot) {
+  var base = { found: false, screen: "0.1.2", slug: "onboarding_1" };
+  if (!screenRoot) {
+    base.reason = "screenNotFound";
+    return base;
+  }
+  var texts = [];
+  findContinueTextDfs(screenRoot, texts);
+  if (!texts.length) {
+    base.reason = "continueTextNotFound";
+    return base;
+  }
+  var textNd = texts[0];
+  var host = pickContinueButtonHost(textNd);
+  if (!host) {
+    base.reason = "buttonHostNotFound";
+    return base;
+  }
+
+  var spec = {
+    found: true,
+    screen: "0.1.2",
+    slug: "onboarding_1",
+    buttonNodeId: host.id,
+    buttonNodeName: typeof host.name === "string" ? host.name : "",
+    textNodeId: textNd.id,
+    textNodeName: typeof textNd.name === "string" ? textNd.name : "",
+  };
+
+  var sz = readLayoutSizeNode(host);
+  spec.width = sz.width;
+  spec.height = sz.height;
+
+  var cr = readCornerRadiiNode(host);
+  var ck;
+  for (ck in cr) spec[ck] = cr[ck];
+
+  try {
+    if ("fills" in host)
+      spec.backgroundFills = serializePaintsArr(host.fills, figma.mixed);
+  } catch (eBg) {
+    spec.backgroundFills = [];
+  }
+  if (!spec.backgroundFills) spec.backgroundFills = [];
+
+  try {
+    if ("fills" in textNd)
+      spec.textFills = serializePaintsArr(textNd.fills, figma.mixed);
+  } catch (eTf) {
+    spec.textFills = [];
+  }
+  if (!spec.textFills) spec.textFills = [];
+
+  return spec;
+}
+
 function buildMainFlowScreensExport(mainPage) {
   var out = {
     mainScreens: [],
     mainScreensCopy: [],
     mainScreensMissingSlugs: [],
     rasterTargets: [],
+    continueButton012: {
+      found: false,
+      screen: "0.1.2",
+      slug: "onboarding_1",
+      reason: "noMainPage",
+    },
   };
   if (!mainPage) {
     var siAll;
@@ -1196,6 +1366,7 @@ function buildMainFlowScreensExport(mainPage) {
       out.rasterTargets.push(rt);
     }
   }
+  out.continueButton012 = extractContinueButton012Spec(bySlug["onboarding_1"]);
   return out;
 }
 
@@ -1283,6 +1454,7 @@ figma.ui.onmessage = function (msg) {
           fileName: figma.root.name,
           mainScreensCopy: flowExport.mainScreensCopy,
           strings: rollupStringsFromMainScreensCopy(flowExport.mainScreensCopy),
+          continueButton012: flowExport.continueButton012,
           mainScreens: flowExport.mainScreens,
           mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
           appIcon: appIconRaster
