@@ -397,10 +397,17 @@ var MAIN_FLOW_SLOTS = [
     rasterSource: "fullFrameMatch",
   },
   {
+    version: "0.3.1",
+    slug: "paywall2",
+    titleRu: "second paywall (0.3.1)",
+    pngStem: "paywall2",
+    rasterSource: "fullFrameMatch",
+  },
+  {
     slug: "paywallPad",
     schemaVersion: "paywallPad",
     matchNameContains: "paywall",
-    excludeSlugForDiscover: "paywall",
+    excludeSlugsForDiscover: ["paywall", "paywall2"],
     titleRu: "paywallPad",
     pngStem: "paywallPad",
     rasterSource: "fullFrameMatch",
@@ -458,7 +465,14 @@ function discoverMainFlowScreenNodes(mainPage) {
     }
   }
 
-  function findScreenByNameContains(needleRaw, excludeNodeId) {
+  function nodeIdExcluded(nodeId, excludeRef) {
+    if (!excludeRef || !nodeId) return false;
+    if (typeof excludeRef === "string") return nodeId === excludeRef;
+    if (excludeRef[nodeId]) return true;
+    return false;
+  }
+
+  function findScreenByNameContains(needleRaw, excludeRef) {
     var needle = normalize(String(needleRaw != null ? needleRaw : ""));
     if (!needle) return null;
     var found = null;
@@ -468,7 +482,7 @@ function discoverMainFlowScreenNodes(mainPage) {
       } else if (matchableScreenContainer(n)) {
         var nn = normalize(n.name);
         if (nn.indexOf(needle) !== -1) {
-          if (!excludeNodeId || n.id !== excludeNodeId) {
+          if (!nodeIdExcluded(n.id, excludeRef)) {
             found = n;
             return;
           }
@@ -493,12 +507,20 @@ function discoverMainFlowScreenNodes(mainPage) {
   for (pi = 0; pi < MAIN_FLOW_SLOTS.length; pi++) {
     var cfgPad = MAIN_FLOW_SLOTS[pi];
     if (!cfgPad.matchNameContains || bySlug[cfgPad.slug]) continue;
-    var exId = null;
-    if (cfgPad.excludeSlugForDiscover) {
-      var exNd = bySlug[cfgPad.excludeSlugForDiscover];
-      if (exNd) exId = exNd.id;
+    var exMap = null;
+    if (cfgPad.excludeSlugsForDiscover && cfgPad.excludeSlugsForDiscover.length) {
+      exMap = {};
+      var ei;
+      for (ei = 0; ei < cfgPad.excludeSlugsForDiscover.length; ei++) {
+        var exNd = bySlug[cfgPad.excludeSlugsForDiscover[ei]];
+        if (exNd) exMap[exNd.id] = true;
+      }
+    } else if (cfgPad.excludeSlugForDiscover) {
+      exMap = {};
+      var exNdLegacy = bySlug[cfgPad.excludeSlugForDiscover];
+      if (exNdLegacy) exMap[exNdLegacy.id] = true;
     }
-    var hitNm = findScreenByNameContains(cfgPad.matchNameContains, exId);
+    var hitNm = findScreenByNameContains(cfgPad.matchNameContains, exMap);
     if (hitNm) bySlug[cfgPad.slug] = hitNm;
   }
 
@@ -856,6 +878,16 @@ function normalizeScreenCopyText(s) {
 
 var ROLLUP_FIXED_SUBTITLE = "Subscribe to unlock all the features";
 
+var PAYWALL_LIKE_SLUGS = {
+  paywall: true,
+  paywall2: true,
+  paywallPad: true,
+};
+
+function isPaywallLikeSlug(slug) {
+  return !!PAYWALL_LIKE_SLUGS[slug];
+}
+
 function bboxCyCenter(nd) {
   if (!nd || typeof nd.absoluteBoundingBox !== "object" || !nd.absoluteBoundingBox)
     return null;
@@ -886,7 +918,7 @@ function extractScreenCopy(sceneRoot, slug) {
     return true;
   }
 
-  var paywallLike = slug === "paywall" || slug === "paywallPad";
+  var paywallLike = isPaywallLikeSlug(slug);
 
   function findNamedNodeDfs(root, nameRe) {
     if (!root || root.visible === false) return null;
@@ -1146,7 +1178,7 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
   for (mi = 0; mi < list.length; mi++) {
     var entCh = list[mi];
     if (!entCh) continue;
-    if (entCh.slug !== "paywall" && entCh.slug !== "paywallPad") continue;
+    if (!isPaywallLikeSlug(entCh.slug)) continue;
     var cA = entCh.chips;
     if (!cA || !cA.length) continue;
     var ci;
