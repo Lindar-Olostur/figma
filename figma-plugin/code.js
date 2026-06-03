@@ -360,59 +360,138 @@ var APP_ICON_CONTENTS_JSON = [
   "}",
 ].join("\n");
 
-var MAIN_FLOW_SLOTS = [
-  {
-    version: "0.1.1",
+var MATCH = {
+  paywallInName: "paywall",
+};
+
+var COPY = {
+  headline: "headlines",
+  subtitle: "subtitles",
+  chip: "chips",
+};
+
+var STRING = {
+  titles: "titles",
+  subtitles: "subtitles",
+  chips: "chips",
+  ob1Subtitle: "ob1Subtitle",
+  ob2Subtitle: "ob2Subtitle",
+  ob3Subtitle: "ob3Subtitle",
+  paywallTitle: "paywallTitle",
+  paywallChip: "paywallChip",
+  fixedSubtitle: "fixedSubtitle",
+};
+
+var ROLLUP_FIXED_SUBTITLE = "Subscribe to unlock all the features";
+
+var SLOT = {
+  launch: {
     slug: "launch",
-    titleRu: "launch",
-    pngStem: "launch",
+    version: "0.1.1",
+    png: "launch",
+    label: "launch",
     rasterSource: "fullScreen",
   },
-  {
-    version: "0.1.2",
+  ob1: {
     slug: "onboarding_1",
-    titleRu: "первый экран онбординга",
-    pngStem: "ob1",
+    version: "0.1.2",
+    png: "ob1",
+    label: "первый экран онбординга",
     rasterSource: "fullFrameMatch",
   },
-  {
-    version: "0.1.3",
+  ob2: {
     slug: "onboarding_2",
-    titleRu: "второй экран онбординга",
-    pngStem: "ob2",
+    version: "0.1.3",
+    png: "ob2",
+    label: "второй экран онбординга",
     rasterSource: "fullFrameMatch",
   },
-  {
-    version: "0.1.4",
+  ob3: {
     slug: "onboarding_3",
-    titleRu: "третий экран онбординга",
-    pngStem: "ob3",
+    version: "0.1.4",
+    png: "ob3",
+    label: "третий экран онбординга",
     rasterSource: "fullFrameMatch",
   },
-  {
-    version: "0.1.5",
+  paywall: {
     slug: "paywall",
-    titleRu: "paywall",
-    pngStem: "paywall",
+    version: "0.1.5",
+    png: "paywall",
+    label: "paywall",
     rasterSource: "fullFrameMatch",
   },
-  {
-    version: "0.3.1",
+  paywall2: {
     slug: "paywall2",
-    titleRu: "second paywall (0.3.1)",
-    pngStem: "paywall2",
+    version: "0.3.1",
+    png: "paywall2",
+    label: "second paywall (0.3.1)",
     rasterSource: "fullFrameMatch",
   },
-  {
+  paywallPad: {
     slug: "paywallPad",
     schemaVersion: "paywallPad",
-    matchNameContains: "paywall",
-    excludeSlugsForDiscover: ["paywall", "paywall2"],
-    titleRu: "paywallPad",
-    pngStem: "paywallPad",
+    png: "paywallPad",
+    label: "paywallPad",
     rasterSource: "fullFrameMatch",
+    matchNameContains: MATCH.paywallInName,
+    excludeSlotKeys: ["paywall", "paywall2"],
   },
+  paywall2Pad: {
+    slug: "paywall2Pad",
+    schemaVersion: "paywall2Pad",
+    png: "paywall2Pad",
+    label: "paywall2Pad",
+    rasterSource: "fullFrameMatch",
+    matchNameContains: MATCH.paywallInName,
+    discoverNamePick: "last",
+    excludeSlotKeys: ["paywall", "paywall2"],
+  },
+};
+
+var SLOT_ORDER = [
+  "launch",
+  "ob1",
+  "ob2",
+  "ob3",
+  "paywall",
+  "paywall2",
+  "paywallPad",
+  "paywall2Pad",
 ];
+
+var PAYWALL_SLOT_KEYS = ["paywall", "paywall2", "paywallPad", "paywall2Pad"];
+
+function mainFlowSlotCfg(slotKey) {
+  var d = SLOT[slotKey];
+  var cfg = {
+    slotKey: slotKey,
+    slug: d.slug,
+    titleRu: d.label,
+    pngStem: d.png,
+    rasterSource: d.rasterSource,
+  };
+  if (d.version) cfg.version = d.version;
+  if (d.schemaVersion) cfg.schemaVersion = d.schemaVersion;
+  if (d.matchNameContains) cfg.matchNameContains = d.matchNameContains;
+  if (d.discoverNamePick) cfg.discoverNamePick = d.discoverNamePick;
+  if (d.excludeSlotKeys && d.excludeSlotKeys.length) {
+    cfg.excludeSlugsForDiscover = [];
+    var ei;
+    for (ei = 0; ei < d.excludeSlotKeys.length; ei++) {
+      cfg.excludeSlugsForDiscover.push(SLOT[d.excludeSlotKeys[ei]].slug);
+    }
+  }
+  return cfg;
+}
+
+var MAIN_FLOW_SLOTS = (function () {
+  var out = [];
+  var i;
+  for (i = 0; i < SLOT_ORDER.length; i++) {
+    out.push(mainFlowSlotCfg(SLOT_ORDER[i]));
+  }
+  return out;
+})();
 
 function slotFromFlowScreenName(rawName) {
   var name = String(rawName != null ? rawName : "").trim();
@@ -472,19 +551,21 @@ function discoverMainFlowScreenNodes(mainPage) {
     return false;
   }
 
-  function findScreenByNameContains(needleRaw, excludeRef) {
+  function findScreenByNameContains(needleRaw, excludeRef, pickModeRaw) {
     var needle = normalize(String(needleRaw != null ? needleRaw : ""));
     if (!needle) return null;
+    var pickLast = String(pickModeRaw != null ? pickModeRaw : "").trim() === "last";
     var found = null;
     function walk(n) {
-      if (found || !n) return;
+      if (!pickLast && found) return;
+      if (!n) return;
       if (n.visible === false) {
       } else if (matchableScreenContainer(n)) {
-        var nn = normalize(n.name);
+        var nn = normalize(String(n.name != null ? n.name : ""));
         if (nn.indexOf(needle) !== -1) {
           if (!nodeIdExcluded(n.id, excludeRef)) {
             found = n;
-            return;
+            if (!pickLast) return;
           }
         }
       }
@@ -493,7 +574,7 @@ function discoverMainFlowScreenNodes(mainPage) {
         var t;
         for (t = 0; t < kk.length; t++) {
           walk(kk[t]);
-          if (found) return;
+          if (!pickLast && found) return;
         }
       }
     }
@@ -520,7 +601,11 @@ function discoverMainFlowScreenNodes(mainPage) {
       var exNdLegacy = bySlug[cfgPad.excludeSlugForDiscover];
       if (exNdLegacy) exMap[exNdLegacy.id] = true;
     }
-    var hitNm = findScreenByNameContains(cfgPad.matchNameContains, exMap);
+    var hitNm = findScreenByNameContains(
+      cfgPad.matchNameContains,
+      exMap,
+      cfgPad.discoverNamePick
+    );
     if (hitNm) bySlug[cfgPad.slug] = hitNm;
   }
 
@@ -876,13 +961,14 @@ function normalizeScreenCopyText(s) {
   return s.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
 }
 
-var ROLLUP_FIXED_SUBTITLE = "Subscribe to unlock all the features";
-
-var PAYWALL_LIKE_SLUGS = {
-  paywall: true,
-  paywall2: true,
-  paywallPad: true,
-};
+var PAYWALL_LIKE_SLUGS = (function () {
+  var o = {};
+  var pi;
+  for (pi = 0; pi < PAYWALL_SLOT_KEYS.length; pi++) {
+    o[SLOT[PAYWALL_SLOT_KEYS[pi]].slug] = true;
+  }
+  return o;
+})();
 
 function isPaywallLikeSlug(slug) {
   return !!PAYWALL_LIKE_SLUGS[slug];
@@ -1115,9 +1201,9 @@ function extractScreenCopy(sceneRoot, slug) {
   chips = chips.slice(0, 72);
 
   return {
-    headlines: headlines,
-    subtitles: subtitles,
-    chips: chips,
+    [COPY.headline]: headlines,
+    [COPY.subtitle]: subtitles,
+    [COPY.chip]: chips,
   };
 }
 
@@ -1143,7 +1229,7 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
   for (mi = 0; mi < list.length; mi++) {
     var ent = list[mi];
     if (!ent) continue;
-    var hA = ent.headlines;
+    var hA = ent[COPY.headline];
     if (hA && hA.length) {
       var hi;
       for (hi = 0; hi < hA.length; hi++) tryPush(titles, seenT, hA[hi]);
@@ -1159,13 +1245,13 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
   }
 
   function firstSubtitle(ent) {
-    if (!ent || !ent.subtitles || !ent.subtitles.length) return null;
-    return normalizeScreenCopyText(ent.subtitles[0]);
+    if (!ent || !ent[COPY.subtitle] || !ent[COPY.subtitle].length) return null;
+    return normalizeScreenCopyText(ent[COPY.subtitle][0]);
   }
 
-  var e1 = entBySlug("onboarding_1");
-  var e2 = entBySlug("onboarding_2");
-  var e3 = entBySlug("onboarding_3");
+  var e1 = entBySlug(SLOT.ob1.slug);
+  var e2 = entBySlug(SLOT.ob2.slug);
+  var e3 = entBySlug(SLOT.ob3.slug);
   var u1 = firstSubtitle(e1);
   var u2 = firstSubtitle(e2);
   var u3 = firstSubtitle(e3);
@@ -1179,7 +1265,7 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
     var entCh = list[mi];
     if (!entCh) continue;
     if (!isPaywallLikeSlug(entCh.slug)) continue;
-    var cA = entCh.chips;
+    var cA = entCh[COPY.chip];
     if (!cA || !cA.length) continue;
     var ci;
     for (ci = 0; ci < cA.length; ci++) {
@@ -1190,7 +1276,35 @@ function rollupStringsFromMainScreensCopy(mainScreensCopy) {
     }
   }
 
-  return { titles: titles, subtitles: subtitles, chips: chips };
+  var payEnt = entBySlug(SLOT.paywall.slug);
+  var payTitle = null;
+  var payChips = [];
+  if (payEnt) {
+    if (payEnt[COPY.headline] && payEnt[COPY.headline].length) {
+      payTitle = normalizeScreenCopyText(payEnt[COPY.headline][0]);
+    }
+    if (payEnt[COPY.chip] && payEnt[COPY.chip].length) {
+      var pci;
+      for (pci = 0; pci < payEnt[COPY.chip].length; pci++) {
+        var pct = normalizeScreenCopyText(payEnt[COPY.chip][pci]);
+        if (!pct) continue;
+        if (pct.toLowerCase() === fixedLow) continue;
+        payChips.push(payEnt[COPY.chip][pci]);
+      }
+    }
+  }
+
+  var out = {};
+  out[STRING.titles] = titles;
+  out[STRING.subtitles] = subtitles;
+  out[STRING.chips] = chips;
+  out[STRING.ob1Subtitle] = u1 || null;
+  out[STRING.ob2Subtitle] = u2 || null;
+  out[STRING.ob3Subtitle] = u3 || null;
+  out[STRING.fixedSubtitle] = ROLLUP_FIXED_SUBTITLE;
+  out[STRING.paywallTitle] = payTitle;
+  out[STRING.paywallChip] = payChips;
+  return out;
 }
 
 function pickContinueButtonHost(textNode) {
@@ -1276,7 +1390,11 @@ function readLayoutSizeNode(node) {
 }
 
 function extractContinueButton012Spec(screenRoot) {
-  var base = { found: false, screen: "0.1.2", slug: "onboarding_1" };
+  var base = {
+    found: false,
+    screen: SLOT.ob1.version,
+    slug: SLOT.ob1.slug,
+  };
   if (!screenRoot) {
     base.reason = "screenNotFound";
     return base;
@@ -1296,8 +1414,8 @@ function extractContinueButton012Spec(screenRoot) {
 
   var spec = {
     found: true,
-    screen: "0.1.2",
-    slug: "onboarding_1",
+    screen: SLOT.ob1.version,
+    slug: SLOT.ob1.slug,
     buttonNodeId: host.id,
     buttonNodeName: typeof host.name === "string" ? host.name : "",
     textNodeId: textNd.id,
@@ -1339,8 +1457,8 @@ function buildMainFlowScreensExport(mainPage) {
     rasterTargets: [],
     continueButton012: {
       found: false,
-      screen: "0.1.2",
-      slug: "onboarding_1",
+      screen: SLOT.ob1.version,
+      slug: SLOT.ob1.slug,
       reason: "noMainPage",
     },
   };
@@ -1369,16 +1487,18 @@ function buildMainFlowScreensExport(mainPage) {
         : cfg.version;
     var scrCopy = extractScreenCopy(matched, cfg.slug);
     out.mainScreensCopy.push({
+      slotKey: cfg.slotKey,
       slug: cfg.slug,
       schemaVersion: schVer,
       titleRu: cfg.titleRu,
       figmaNodeId: matched.id,
       figmaName: matched.name,
-      headlines: scrCopy.headlines.slice(),
-      subtitles: scrCopy.subtitles.slice(),
-      chips: scrCopy.chips.slice(),
+      [COPY.headline]: scrCopy[COPY.headline].slice(),
+      [COPY.subtitle]: scrCopy[COPY.subtitle].slice(),
+      [COPY.chip]: scrCopy[COPY.chip].slice(),
     });
     out.mainScreens.push({
+      slotKey: cfg.slotKey,
       slug: cfg.slug,
       schemaVersion: schVer,
       titleRu: cfg.titleRu,
@@ -1398,7 +1518,9 @@ function buildMainFlowScreensExport(mainPage) {
       out.rasterTargets.push(rt);
     }
   }
-  out.continueButton012 = extractContinueButton012Spec(bySlug["onboarding_1"]);
+  out.continueButton012 = extractContinueButton012Spec(
+    bySlug[SLOT.ob1.slug]
+  );
   return out;
 }
 
@@ -1504,6 +1626,9 @@ figma.ui.onmessage = function (msg) {
             mainScreensFound: flowExport.mainScreens.length,
             mainScreensExpected: MAIN_FLOW_SLOTS.length,
             mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
+            slotOrder: SLOT_ORDER.slice(),
+            stringKeys: STRING,
+            copyKeys: COPY,
             mainFlowRasterSkippedStems: (function () {
               var stems = [];
               var ms = flowExport.mainScreens;
