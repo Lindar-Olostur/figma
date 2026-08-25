@@ -360,10 +360,6 @@ var APP_ICON_CONTENTS_JSON = [
   "}",
 ].join("\n");
 
-var MATCH = {
-  paywallInName: "paywall",
-};
-
 var COPY = {
   headline: "headlines",
   subtitle: "subtitles",
@@ -415,17 +411,17 @@ var SLOT = {
   },
   paywall: {
     slug: "paywall",
-    version: "0.1.5",
     png: "paywall",
     label: "paywall",
     rasterSource: "fullFrameMatch",
+    discoverNames: ["id_xxx / paywalls / 1_1", "1_1"],
   },
   paywall2: {
     slug: "paywall2",
-    version: "0.3.1",
     png: "paywall2",
-    label: "second paywall (0.3.1)",
+    label: "paywall2",
     rasterSource: "fullFrameMatch",
+    discoverNames: ["id_xxx / paywalls / 2_1", "2_1"],
   },
   paywallPad: {
     slug: "paywallPad",
@@ -433,8 +429,7 @@ var SLOT = {
     png: "paywallPad",
     label: "paywallPad",
     rasterSource: "fullFrameMatch",
-    matchNameContains: MATCH.paywallInName,
-    excludeSlotKeys: ["paywall", "paywall2"],
+    discoverNames: ["paywall-1 $6.99 per week", "1.1"],
   },
   paywall2Pad: {
     slug: "paywall2Pad",
@@ -442,9 +437,11 @@ var SLOT = {
     png: "paywall2Pad",
     label: "paywall2Pad",
     rasterSource: "fullFrameMatch",
-    matchNameContains: MATCH.paywallInName,
+    discoverNames: [
+      "paywall-2 $6.99 per week with 3 days free trial",
+      "2.2",
+    ],
     discoverNamePick: "last",
-    excludeSlotKeys: ["paywall", "paywall2"],
   },
 };
 
@@ -461,6 +458,27 @@ var SLOT_ORDER = [
 
 var PAYWALL_SLOT_KEYS = ["paywall", "paywall2", "paywallPad", "paywall2Pad"];
 
+var DISCOVER_SLOT_ORDER = [
+  "paywallPad",
+  "paywall2Pad",
+  "paywall",
+  "paywall2",
+];
+
+function readDiscoverNodeArea(n) {
+  var sz = readNodeLayoutSize(n);
+  if (!sz) return 0;
+  return sz.w * sz.h;
+}
+
+function mainFlowSlotCfgByKey(slotKey) {
+  var i;
+  for (i = 0; i < MAIN_FLOW_SLOTS.length; i++) {
+    if (MAIN_FLOW_SLOTS[i].slotKey === slotKey) return MAIN_FLOW_SLOTS[i];
+  }
+  return null;
+}
+
 function mainFlowSlotCfg(slotKey) {
   var d = SLOT[slotKey];
   var cfg = {
@@ -471,16 +489,12 @@ function mainFlowSlotCfg(slotKey) {
     rasterSource: d.rasterSource,
   };
   if (d.version) cfg.version = d.version;
+  if (d.versionPrefixes && d.versionPrefixes.length)
+    cfg.versionPrefixes = d.versionPrefixes.slice();
   if (d.schemaVersion) cfg.schemaVersion = d.schemaVersion;
-  if (d.matchNameContains) cfg.matchNameContains = d.matchNameContains;
+  if (d.discoverNames && d.discoverNames.length)
+    cfg.discoverNames = d.discoverNames.slice();
   if (d.discoverNamePick) cfg.discoverNamePick = d.discoverNamePick;
-  if (d.excludeSlotKeys && d.excludeSlotKeys.length) {
-    cfg.excludeSlugsForDiscover = [];
-    var ei;
-    for (ei = 0; ei < d.excludeSlotKeys.length; ei++) {
-      cfg.excludeSlugsForDiscover.push(SLOT[d.excludeSlotKeys[ei]].slug);
-    }
-  }
   return cfg;
 }
 
@@ -505,13 +519,87 @@ function slotFromFlowScreenName(rawName) {
   return null;
 }
 
+function normalizeDiscoverScreenName(rawName) {
+  return String(rawName != null ? rawName : "")
+    .trim()
+    .toLowerCase()
+    .replace(/\$\s*\d+(?:[.,]\d+)?/g, "$price")
+    .replace(/\s+/g, " ");
+}
+
+function screenNameMatchesDiscoverList(rawName, names) {
+  var nm = normalizeDiscoverScreenName(rawName);
+  if (!nm) return false;
+  var i;
+  for (i = 0; i < names.length; i++) {
+    if (nm === normalizeDiscoverScreenName(names[i])) return true;
+  }
+  return false;
+}
+
+function discoverSlotsByExactNames(mainPage, bySlug, matchableScreenContainer) {
+  function nodeIdUsed(nodeId) {
+    var sk;
+    for (sk in bySlug) {
+      if (bySlug[sk] && bySlug[sk].id === nodeId) return true;
+    }
+    return false;
+  }
+
+  var pi;
+  for (pi = 0; pi < DISCOVER_SLOT_ORDER.length; pi++) {
+    var cfg = mainFlowSlotCfgByKey(DISCOVER_SLOT_ORDER[pi]);
+    if (!cfg || !cfg.discoverNames || !cfg.discoverNames.length || bySlug[cfg.slug])
+      continue;
+    var pickLast = cfg.discoverNamePick === "last";
+    var hits = [];
+
+    function walk(n) {
+      if (!n || n.visible === false) return;
+      if (matchableScreenContainer(n) && !nodeIdUsed(n.id)) {
+        if (screenNameMatchesDiscoverList(n.name, cfg.discoverNames)) {
+          hits.push({
+            node: n,
+            area: readDiscoverNodeArea(n),
+            order: hits.length,
+          });
+        }
+      }
+      if ("children" in n) {
+        var ch = n.children;
+        var j;
+        for (j = 0; j < ch.length; j++) {
+          walk(ch[j]);
+        }
+      }
+    }
+
+    walk(mainPage);
+    if (!hits.length) continue;
+
+    var best;
+    if (pickLast) {
+      best = hits[hits.length - 1].node;
+    } else {
+      hits.sort(function (a, b) {
+        if (b.area !== a.area) return b.area - a.area;
+        return a.order - b.order;
+      });
+      best = hits[0].node;
+    }
+    bySlug[cfg.slug] = best;
+  }
+}
+
 function discoverMainFlowScreenNodes(mainPage) {
   var bySlug = {};
 
   function matchableScreenContainer(node) {
     return (
       node.type === "FRAME" ||
+      node.type === "GROUP" ||
       node.type === "COMPONENT" ||
+      node.type === "INSTANCE" ||
       node.type === "COMPONENT_SET"
     );
   }
@@ -527,7 +615,6 @@ function discoverMainFlowScreenNodes(mainPage) {
           !def.version ||
           !slot.version ||
           def.version !== slot.version ||
-          def.matchNameContains ||
           bySlug[def.slug]
         ) {
           continue;
@@ -544,70 +631,8 @@ function discoverMainFlowScreenNodes(mainPage) {
     }
   }
 
-  function nodeIdExcluded(nodeId, excludeRef) {
-    if (!excludeRef || !nodeId) return false;
-    if (typeof excludeRef === "string") return nodeId === excludeRef;
-    if (excludeRef[nodeId]) return true;
-    return false;
-  }
-
-  function findScreenByNameContains(needleRaw, excludeRef, pickModeRaw) {
-    var needle = normalize(String(needleRaw != null ? needleRaw : ""));
-    if (!needle) return null;
-    var pickLast = String(pickModeRaw != null ? pickModeRaw : "").trim() === "last";
-    var found = null;
-    function walk(n) {
-      if (!pickLast && found) return;
-      if (!n) return;
-      if (n.visible === false) {
-      } else if (matchableScreenContainer(n)) {
-        var nn = normalize(String(n.name != null ? n.name : ""));
-        if (nn.indexOf(needle) !== -1) {
-          if (!nodeIdExcluded(n.id, excludeRef)) {
-            found = n;
-            if (!pickLast) return;
-          }
-        }
-      }
-      if ("children" in n) {
-        var kk = n.children;
-        var t;
-        for (t = 0; t < kk.length; t++) {
-          walk(kk[t]);
-          if (!pickLast && found) return;
-        }
-      }
-    }
-    walk(mainPage);
-    return found;
-  }
-
   dfs(mainPage);
-
-  var pi;
-  for (pi = 0; pi < MAIN_FLOW_SLOTS.length; pi++) {
-    var cfgPad = MAIN_FLOW_SLOTS[pi];
-    if (!cfgPad.matchNameContains || bySlug[cfgPad.slug]) continue;
-    var exMap = null;
-    if (cfgPad.excludeSlugsForDiscover && cfgPad.excludeSlugsForDiscover.length) {
-      exMap = {};
-      var ei;
-      for (ei = 0; ei < cfgPad.excludeSlugsForDiscover.length; ei++) {
-        var exNd = bySlug[cfgPad.excludeSlugsForDiscover[ei]];
-        if (exNd) exMap[exNd.id] = true;
-      }
-    } else if (cfgPad.excludeSlugForDiscover) {
-      exMap = {};
-      var exNdLegacy = bySlug[cfgPad.excludeSlugForDiscover];
-      if (exNdLegacy) exMap[exNdLegacy.id] = true;
-    }
-    var hitNm = findScreenByNameContains(
-      cfgPad.matchNameContains,
-      exMap,
-      cfgPad.discoverNamePick
-    );
-    if (hitNm) bySlug[cfgPad.slug] = hitNm;
-  }
+  discoverSlotsByExactNames(mainPage, bySlug, matchableScreenContainer);
 
   return bySlug;
 }
@@ -714,16 +739,29 @@ function rasterPayloadForMainFlowSlot(cfg, matched) {
   }
   if (cfg.rasterSource === "fullFrameMatch") {
     var inner = findDescendantMatchingScreenFrameSize(matched);
-    if (!inner) return { target: null, resolvedBy: null };
-    return {
-      target: {
-        nodeId: inner.id,
-        figmaName: matched.name + " | fullSizeChild: " + inner.name,
-        fileName: cfg.pngStem,
-        category: "screens",
-      },
-      resolvedBy: "frameSizeMatch",
-    };
+    if (inner) {
+      return {
+        target: {
+          nodeId: inner.id,
+          figmaName: matched.name + " | fullSizeChild: " + inner.name,
+          fileName: cfg.pngStem,
+          category: "screens",
+        },
+        resolvedBy: "frameSizeMatch",
+      };
+    }
+    if (isFrameSizeRasterCandidate(matched)) {
+      return {
+        target: {
+          nodeId: matched.id,
+          figmaName: matched.name,
+          fileName: cfg.pngStem,
+          category: "screens",
+        },
+        resolvedBy: "fullScreenFallback",
+      };
+    }
+    return { target: null, resolvedBy: null };
   }
   return { target: null, resolvedBy: null };
 }
@@ -986,6 +1024,921 @@ function bboxCyCenter(nd) {
   return b.y + b.height * 0.5;
 }
 
+function paywallNodeIsCell(nd) {
+  if (!nd || nd.visible === false) return false;
+  var tp = nd.type;
+  if (tp !== "INSTANCE" && tp !== "COMPONENT") return false;
+  if (/^cell$/i.test(String(nd.name != null ? nd.name : "").trim())) return true;
+  try {
+    if (tp === "INSTANCE" && nd.mainComponent) {
+      var mnm = nd.mainComponent.name;
+      if (typeof mnm === "string" && /^cell$/i.test(mnm.trim())) return true;
+    }
+  } catch (eCl) {}
+  return false;
+}
+
+function isDescendantOfPaywallCell(node) {
+  if (!node) return false;
+  var px = node.parent;
+  var guard = 0;
+  while (px && guard < 200) {
+    if (paywallNodeIsCell(px)) return true;
+    try {
+      px = px.parent;
+    } catch (eA) {
+      break;
+    }
+    guard++;
+  }
+  return false;
+}
+
+function isStrictDescendantOfNode(ancestor, node) {
+  if (!ancestor || !node) return false;
+  var px = node.parent;
+  var guard = 0;
+  while (px && guard < 200) {
+    if (px === ancestor) return true;
+    try {
+      px = px.parent;
+    } catch (eA) {
+      break;
+    }
+    guard++;
+  }
+  return false;
+}
+
+var PAYWALL_CAPSULE_LAYER_RES = [
+  /^background$/i,
+  /^bg$/i,
+  /^capsule$/i,
+  /^chip$/i,
+  /^pill$/i,
+  /^container$/i,
+  /^badge$/i,
+  /^tag$/i,
+  /^label$/i,
+];
+
+var PAYWALL_PRODUCT_CARD_NAME_RES = [
+  /^card$/i,
+  /^plan$/i,
+  /^product\s*card$/i,
+  /^pricing\s*card$/i,
+  /^subscription\s*card$/i,
+];
+
+function paywallNameMatchesAny(raw, res) {
+  var trimmed = String(raw != null ? raw : "").trim();
+  var ri;
+  for (ri = 0; ri < res.length; ri++) {
+    if (res[ri].test(trimmed)) return true;
+  }
+  return false;
+}
+
+function paywallNodeIsProductCard(nd) {
+  if (!nd || nd.visible === false) return false;
+  if (paywallNodeIsCell(nd)) return false;
+  var tp = nd.type;
+  if (tp !== "INSTANCE" && tp !== "COMPONENT") return false;
+  var nm = String(nd.name != null ? nd.name : "").trim();
+  if (paywallNameMatchesAny(nm, PAYWALL_PRODUCT_CARD_NAME_RES)) return true;
+  try {
+    if (tp === "INSTANCE" && nd.mainComponent) {
+      var mnm = nd.mainComponent.name;
+      if (typeof mnm === "string" && paywallNameMatchesAny(mnm.trim(), PAYWALL_PRODUCT_CARD_NAME_RES))
+        return true;
+    }
+  } catch (ePc) {}
+  return false;
+}
+
+function findNamedNodeDfs(root, nameRe) {
+  if (!root || root.visible === false) return null;
+  var nm = String(root.name != null ? root.name : "").trim();
+  if (nameRe.test(nm)) return root;
+  if ("children" in root) {
+    var ch = root.children;
+    var i;
+    for (i = 0; i < ch.length; i++) {
+      var h = findNamedNodeDfs(ch[i], nameRe);
+      if (h) return h;
+    }
+  }
+  return null;
+}
+
+function collectTextNamedSorted(root, nameRe, out) {
+  if (!root || root.visible === false) return;
+  if (root.type === "TEXT" && typeof root.characters === "string") {
+    var nm = String(root.name != null ? root.name : "").trim();
+    if (nameRe.test(nm)) out.push(root);
+  }
+  if ("children" in root) {
+    var cc = root.children;
+    var j;
+    for (j = 0; j < cc.length; j++) collectTextNamedSorted(cc[j], nameRe, out);
+  }
+}
+
+function sortNodesByY(list) {
+  list.sort(function (a, b) {
+    var ya = bboxCyCenter(a);
+    var yb = bboxCyCenter(b);
+    if (ya != null && yb != null && ya !== yb) return ya - yb;
+    if (ya != null && yb == null) return -1;
+    if (ya == null && yb != null) return 1;
+    return 0;
+  });
+}
+
+function paywallSceneLayoutRoots(sceneRoot) {
+  var reContent = /^content$/i;
+  var reFeatures = /^features$/i;
+  var reHeaderCt = /^header\s*container$/i;
+  var contentRoot = findNamedNodeDfs(sceneRoot, reContent);
+  var featuresRoot = contentRoot
+    ? findNamedNodeDfs(contentRoot, reFeatures)
+    : findNamedNodeDfs(sceneRoot, reFeatures);
+  var headerCt = contentRoot
+    ? findNamedNodeDfs(contentRoot, reHeaderCt)
+    : null;
+  if (!headerCt) headerCt = findNamedNodeDfs(sceneRoot, reHeaderCt);
+  return {
+    contentRoot: contentRoot,
+    featuresRoot: featuresRoot,
+    headerCt: headerCt,
+    searchRoot: contentRoot || sceneRoot,
+  };
+}
+
+function paywallDfsFirstText(node, mxDepth, dd) {
+  var dpd = dd != null ? dd : 0;
+  if (!node || node.visible === false) return null;
+  if (node.type === "TEXT") return node;
+  if (mxDepth != null && dpd >= mxDepth) return null;
+  if (!("children" in node)) return null;
+  var ch = node.children;
+  var q;
+  for (q = 0; q < ch.length; q++) {
+    var ht = paywallDfsFirstText(ch[q], mxDepth, dpd + 1);
+    if (ht) return ht;
+  }
+  return null;
+}
+
+function paywallTextNodeFromCell(cel) {
+  var descIn = [];
+  collectTextNamedSorted(cel, /^description$/i, descIn);
+  if (descIn.length) {
+    sortNodesByY(descIn);
+    return descIn[0];
+  }
+  return paywallDfsFirstText(cel, 28, 0);
+}
+
+function paywallTextFromCell(cel) {
+  var tn = paywallTextNodeFromCell(cel);
+  if (!tn || tn.type !== "TEXT" || typeof tn.characters !== "string") return "";
+  return normalizeScreenCopyText(tn.characters);
+}
+
+function paywallCellsGatherRoot(layout, sceneRoot) {
+  if (layout.featuresRoot) return layout.featuresRoot;
+  if (layout.contentRoot) return layout.contentRoot;
+  if (layout.headerCt) return layout.headerCt;
+  return sceneRoot;
+}
+
+function gatherPaywallCellsSorted(sceneRoot) {
+  var layout = paywallSceneLayoutRoots(sceneRoot);
+  var cellsAcc = [];
+  function gatherCells(nd) {
+    if (!nd || nd.visible === false) return;
+    if (paywallNodeIsCell(nd)) cellsAcc.push(nd);
+    if ("children" in nd) {
+      var gc = nd.children;
+      var g;
+      for (g = 0; g < gc.length; g++) gatherCells(gc[g]);
+    }
+  }
+  gatherCells(paywallCellsGatherRoot(layout, sceneRoot));
+  sortNodesByY(cellsAcc);
+  return cellsAcc;
+}
+
+function nodeHasVisibleFills(node) {
+  if (!node || !("fills" in node)) return false;
+  try {
+    if (node.fills === figma.mixed || !node.fills || !node.fills.length) return false;
+    var q;
+    for (q = 0; q < node.fills.length; q++) {
+      if (node.fills[q].visible !== false) return true;
+    }
+  } catch (eF) {}
+  return false;
+}
+
+function pickPaywallCapsuleHost(scopeNode) {
+  if (!scopeNode) return null;
+  function dfsNamed(root, depth) {
+    if (!root || root.visible === false || depth > 28) return null;
+    if (root.type !== "TEXT") {
+      var nm = String(root.name != null ? root.name : "").trim();
+      var ri;
+      for (ri = 0; ri < PAYWALL_CAPSULE_LAYER_RES.length; ri++) {
+        if (PAYWALL_CAPSULE_LAYER_RES[ri].test(nm) && nodeHasVisibleFills(root)) return root;
+      }
+    }
+    if ("children" in root) {
+      var ch = root.children;
+      var i;
+      for (i = 0; i < ch.length; i++) {
+        var hit = dfsNamed(ch[i], depth + 1);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+  var byName = dfsNamed(scopeNode, 0);
+  if (byName) return byName;
+  function dfsFill(root, depth) {
+    if (!root || root.visible === false || depth > 28) return null;
+    if (root.type !== "TEXT" && nodeHasVisibleFills(root)) return root;
+    if ("children" in root) {
+      var ch2 = root.children;
+      var j;
+      for (j = 0; j < ch2.length; j++) {
+        var hit2 = dfsFill(ch2[j], depth + 1);
+        if (hit2) return hit2;
+      }
+    }
+    return null;
+  }
+  return dfsFill(scopeNode, 0);
+}
+
+function readCornerRadiiNode(node) {
+  var o = {};
+  if (!node) return o;
+  try {
+    if ("cornerRadius" in node && typeof node.cornerRadius === "number")
+      o.cornerRadius = node.cornerRadius;
+    if ("topLeftRadius" in node && typeof node.topLeftRadius === "number")
+      o.topLeftRadius = node.topLeftRadius;
+    if ("topRightRadius" in node && typeof node.topRightRadius === "number")
+      o.topRightRadius = node.topRightRadius;
+    if ("bottomLeftRadius" in node && typeof node.bottomLeftRadius === "number")
+      o.bottomLeftRadius = node.bottomLeftRadius;
+    if ("bottomRightRadius" in node && typeof node.bottomRightRadius === "number")
+      o.bottomRightRadius = node.bottomRightRadius;
+  } catch (eCr) {}
+  return o;
+}
+
+function readLayoutSizeNode(node) {
+  var w = null;
+  var h = null;
+  try {
+    if ("width" in node && typeof node.width === "number") w = node.width;
+    if ("height" in node && typeof node.height === "number") h = node.height;
+  } catch (eSz) {}
+  if (w != null && h != null) return { width: w, height: h };
+  try {
+    if ("absoluteBoundingBox" in node && node.absoluteBoundingBox) {
+      var b = node.absoluteBoundingBox;
+      if (typeof b.width === "number" && typeof b.height === "number")
+        return { width: b.width, height: b.height };
+    }
+  } catch (eB) {}
+  return { width: w, height: h };
+}
+
+function paywallTextInHost(hostNd) {
+  if (!hostNd) return null;
+  var named = [/^description$/i, /^text$/i, /^label$/i, /^title$/i];
+  var ni;
+  for (ni = 0; ni < named.length; ni++) {
+    var hits = [];
+    collectTextNamedSorted(hostNd, named[ni], hits);
+    if (hits.length) {
+      sortNodesByY(hits);
+      return hits[0];
+    }
+  }
+  return paywallDfsFirstText(hostNd, 16, 0);
+}
+
+function appendPaintFieldsToSpec(item, hostNd, capsuleNd, textNd) {
+  var sz = readLayoutSizeNode(hostNd);
+  item.width = sz.width;
+  item.height = sz.height;
+  var cr = readCornerRadiiNode(hostNd);
+  var ck;
+  for (ck in cr) item[ck] = cr[ck];
+  try {
+    if ("fills" in hostNd)
+      item.capsuleFills = serializePaintsArr(hostNd.fills, figma.mixed);
+  } catch (eBg) {
+    item.capsuleFills = [];
+  }
+  if (!item.capsuleFills) item.capsuleFills = [];
+  try {
+    if (capsuleNd && "strokes" in capsuleNd) {
+      item.capsuleStrokes = serializePaintsArr(capsuleNd.strokes, figma.mixed);
+      if (typeof capsuleNd.strokeWeight === "number")
+        item.strokeWeight = capsuleNd.strokeWeight;
+    }
+  } catch (eSt) {}
+  try {
+    if (textNd && "fills" in textNd)
+      item.textFills = serializePaintsArr(textNd.fills, figma.mixed);
+  } catch (eTf) {
+    item.textFills = [];
+  }
+  if (!item.textFills) item.textFills = [];
+}
+
+function serializePaywallCapsuleStyle(scopeNode) {
+  var capsuleNd = pickPaywallCapsuleHost(scopeNode);
+  if (!capsuleNd) return null;
+  var textNd = paywallTextInHost(capsuleNd);
+  var txt =
+    textNd && textNd.type === "TEXT" && typeof textNd.characters === "string"
+      ? normalizeScreenCopyText(textNd.characters)
+      : "";
+  var item = {
+    text: txt || null,
+    capsuleNodeId: capsuleNd.id,
+    capsuleNodeName: typeof capsuleNd.name === "string" ? capsuleNd.name : "",
+    textNodeId: textNd ? textNd.id : null,
+  };
+  appendPaintFieldsToSpec(item, capsuleNd, capsuleNd, textNd);
+  return item;
+}
+
+function gatherPaywallProductCardsSorted(sceneRoot) {
+  var layout = paywallSceneLayoutRoots(sceneRoot);
+  var cardsAcc = [];
+  function gather(nd) {
+    if (!nd || nd.visible === false) return;
+    if (paywallNodeIsProductCard(nd) && !isDescendantOfPaywallCell(nd)) {
+      cardsAcc.push(nd);
+    }
+    if ("children" in nd) {
+      var ch = nd.children;
+      var i;
+      for (i = 0; i < ch.length; i++) gather(ch[i]);
+    }
+  }
+  gather(layout.searchRoot);
+  var top = [];
+  var ci;
+  for (ci = 0; ci < cardsAcc.length; ci++) {
+    var nested = false;
+    var cj;
+    for (cj = 0; cj < cardsAcc.length; cj++) {
+      if (
+        ci !== cj &&
+        isStrictDescendantOfNode(cardsAcc[cj], cardsAcc[ci])
+      ) {
+        nested = true;
+        break;
+      }
+    }
+    if (!nested) top.push(cardsAcc[ci]);
+  }
+  sortNodesByY(top);
+  return top;
+}
+
+var PAYWALL_FOOTER_VIEW_ROLES = [
+  "title",
+  "subscriptionText",
+  "segmentedProducts",
+  "chips",
+  "timeline",
+  "continue",
+  "terms",
+];
+
+function paywallNodeSubtreeMatches(root, nameRe, depth, maxDepth) {
+  if (!root || root.visible === false || depth > maxDepth) return false;
+  var nm = String(root.name != null ? root.name : "").trim();
+  if (nameRe.test(nm)) return true;
+  if ("children" in root) {
+    var ch = root.children;
+    var i;
+    for (i = 0; i < ch.length; i++) {
+      if (paywallNodeSubtreeMatches(ch[i], nameRe, depth + 1, maxDepth))
+        return true;
+    }
+  }
+  return false;
+}
+
+function paywallFooterStackRoot(sceneRoot) {
+  var layout = paywallSceneLayoutRoots(sceneRoot);
+  var content = layout.contentRoot;
+  if (!content || !("children" in content)) return layout.searchRoot;
+  var kids = content.children;
+  var i;
+  for (i = 0; i < kids.length; i++) {
+    var nd = kids[i];
+    if (!nd || nd.visible === false) continue;
+    var nm = String(nd.name != null ? nd.name : "").trim();
+    if (!/^container$/i.test(nm)) continue;
+    if (
+      paywallNodeSubtreeMatches(nd, /^header$/i, 0, 2) ||
+      paywallNodeSubtreeMatches(nd, /^features$/i, 0, 2) ||
+      paywallNodeSubtreeMatches(nd, /continue\s*button/i, 0, 4)
+    ) {
+      return nd;
+    }
+  }
+  return content;
+}
+
+function classifyPaywallFooterStackNode(nd) {
+  if (!nd || nd.visible === false) return null;
+  var nm = String(nd.name != null ? nd.name : "").trim();
+  var nmLow = nm.toLowerCase();
+
+  if (/^bars\b/.test(nmLow) || /home\s*indicator|status\s*bar/.test(nmLow))
+    return null;
+
+  if (nd.type === "TEXT" && /^header$/i.test(nm)) return "title";
+  if (nd.type === "TEXT" && /^description$/i.test(nm)) return "subscriptionText";
+
+  if (/^features$/i.test(nm)) return "chips";
+  if (paywallNodeIsCell(nd)) return "chips";
+
+  if (
+    /^button\s*\/\s*main$/i.test(nm) ||
+    /^continue(\s*button)?$/i.test(nm) ||
+    paywallNodeSubtreeMatches(nd, /^continue\s*button$/i, 0, 4)
+  ) {
+    return "continue";
+  }
+
+  if (
+    /^buttons$/i.test(nm) ||
+    /terms\s*of\s*use|privacy\s*policy|restore/i.test(nm) ||
+    paywallNodeSubtreeMatches(nd, /^terms\s*of\s*use(\s*button)?$/i, 0, 4)
+  ) {
+    if (
+      /^buttons$/i.test(nm) ||
+      paywallNodeSubtreeMatches(nd, /button\s*\/\s*link|terms|privacy|restore/i, 0, 3)
+    ) {
+      return "terms";
+    }
+  }
+
+  if (/^description$/i.test(nm) && nd.type !== "TEXT") {
+    if (
+      paywallNodeSubtreeMatches(nd, /^block(\s*\d+)?$/i, 0, 4) ||
+      paywallNodeSubtreeMatches(nd, /^line$/i, 0, 4) ||
+      paywallNodeSubtreeMatches(nd, /timeline|trial\s*step/i, 0, 4)
+    ) {
+      return "timeline";
+    }
+    return "timeline";
+  }
+
+  if (
+    /segmented(\s*control)?|segment\s*control|trial\s*(picker|toggle|switch)/i.test(
+      nm
+    ) ||
+    paywallNodeSubtreeMatches(nd, /segmented(\s*control)?|segment\s*control/i, 0, 3)
+  ) {
+    return "segmentedProducts";
+  }
+
+  if (paywallNodeIsProductCard(nd)) return "segmentedProducts";
+  if (
+    paywallNodeSubtreeMatches(nd, /^(card|plan|product\s*card)$/i, 0, 3) &&
+    !paywallNodeSubtreeMatches(nd, /^cell$/i, 0, 3)
+  ) {
+    return "segmentedProducts";
+  }
+
+  return null;
+}
+
+function extractPaywallFooterViewOrder(sceneRoot) {
+  var empty = {
+    found: false,
+    roles: [],
+    items: [],
+    reason: null,
+  };
+  if (!sceneRoot) {
+    empty.reason = "screenNotFound";
+    return empty;
+  }
+
+  var stackRoot = paywallFooterStackRoot(sceneRoot);
+  if (!stackRoot || !("children" in stackRoot)) {
+    empty.reason = "footerStackNotFound";
+    return empty;
+  }
+
+  var kids = [];
+  var i;
+  for (i = 0; i < stackRoot.children.length; i++) {
+    var ch = stackRoot.children[i];
+    if (!ch || ch.visible === false) continue;
+    kids.push(ch);
+  }
+  sortNodesByY(kids);
+
+  var roles = [];
+  var items = [];
+  var seen = {};
+  for (i = 0; i < kids.length; i++) {
+    var nd = kids[i];
+    var role = classifyPaywallFooterStackNode(nd);
+    if (!role || seen[role]) continue;
+    seen[role] = true;
+    roles.push(role);
+    items.push({
+      role: role,
+      figmaName: String(nd.name != null ? nd.name : ""),
+      figmaNodeId: nd.id,
+      type: nd.type,
+    });
+  }
+
+  if (!roles.length) {
+    empty.reason = "footerRolesNotResolved";
+    return empty;
+  }
+
+  return {
+    found: true,
+    roles: roles,
+    items: items,
+    stackFigmaName: String(stackRoot.name != null ? stackRoot.name : ""),
+    stackFigmaNodeId: stackRoot.id,
+  };
+}
+
+function extractPaywallProductCardSpecs(screenRoot, slug) {
+  var base = { found: false, slug: slug, cards: [] };
+  if (!isPaywallLikeSlug(slug)) {
+    base.reason = "notPaywallLike";
+    return base;
+  }
+  if (!screenRoot) {
+    base.reason = "screenNotFound";
+    return base;
+  }
+  var cards = gatherPaywallProductCardsSorted(screenRoot);
+  if (!cards.length) {
+    base.reason = "productCardsNotFound";
+    return base;
+  }
+  var outCards = [];
+  var pi;
+  for (pi = 0; pi < cards.length; pi++) {
+    var cardNd = cards[pi];
+    var entry = {
+      cardNodeId: cardNd.id,
+      cardNodeName: typeof cardNd.name === "string" ? cardNd.name : "",
+      capsule: serializePaywallCapsuleStyle(cardNd),
+    };
+    try {
+      if ("fills" in cardNd)
+        entry.cardFills = serializePaintsArr(cardNd.fills, figma.mixed);
+    } catch (eCf) {}
+    outCards.push(entry);
+  }
+  base.found = outCards.some(function (c) {
+    return c.capsule != null;
+  });
+  base.cards = outCards.slice(0, 24);
+  if (!base.found) base.reason = "productCardCapsuleNotResolved";
+  return base;
+}
+
+function clusterPaywallNodesByRow(nodes, yTol) {
+  var tol = typeof yTol === "number" ? yTol : 8;
+  var sorted = nodes.slice();
+  sortNodesByY(sorted);
+  var rows = [];
+  var i;
+  for (i = 0; i < sorted.length; i++) {
+    var nd = sorted[i];
+    var cy = bboxCyCenter(nd);
+    if (cy == null) {
+      rows.push([nd]);
+      continue;
+    }
+    var placed = false;
+    var r;
+    for (r = 0; r < rows.length; r++) {
+      var rowCy = bboxCyCenter(rows[r][0]);
+      if (rowCy != null && Math.abs(rowCy - cy) <= tol) {
+        rows[r].push(nd);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) rows.push([nd]);
+  }
+  for (r = 0; r < rows.length; r++) {
+    rows[r].sort(function (a, b) {
+      var ax =
+        a.absoluteBoundingBox && typeof a.absoluteBoundingBox.x === "number"
+          ? a.absoluteBoundingBox.x
+          : 0;
+      var bx =
+        b.absoluteBoundingBox && typeof b.absoluteBoundingBox.x === "number"
+          ? b.absoluteBoundingBox.x
+          : 0;
+      return ax - bx;
+    });
+  }
+  return rows;
+}
+
+function inferPaywallChipsLayout(featuresRoot, cells) {
+  var meta = {
+    layout: "verticalStack",
+    layoutMode: null,
+    layoutWrap: null,
+    itemSpacing: null,
+    rowCounts: [],
+  };
+  if (featuresRoot) {
+    try {
+      if ("layoutMode" in featuresRoot && featuresRoot.layoutMode)
+        meta.layoutMode = featuresRoot.layoutMode;
+      if ("layoutWrap" in featuresRoot && featuresRoot.layoutWrap)
+        meta.layoutWrap = featuresRoot.layoutWrap;
+      if ("itemSpacing" in featuresRoot && typeof featuresRoot.itemSpacing === "number")
+        meta.itemSpacing = featuresRoot.itemSpacing;
+    } catch (eLm) {}
+  }
+  if (!cells || !cells.length) return meta;
+
+  var rows = clusterPaywallNodesByRow(cells, 8);
+  var rowCounts = [];
+  var ri;
+  for (ri = 0; ri < rows.length; ri++) rowCounts.push(rows[ri].length);
+  meta.rowCounts = rowCounts;
+
+  if (rowCounts.length === cells.length) {
+    meta.layout = "verticalStack";
+  } else if (rowCounts.length === 1 && rowCounts[0] > 1) {
+    meta.layout = "horizontalRow";
+  } else if (
+    rowCounts.length === 2 &&
+    rowCounts[0] === 2 &&
+    rowCounts[1] === 1
+  ) {
+    meta.layout = "twoPlusOne";
+  } else if (
+    rowCounts.length === 2 &&
+    rowCounts[0] === 1 &&
+    rowCounts[1] === 2
+  ) {
+    meta.layout = "onePlusTwo";
+  } else if (meta.layoutMode === "VERTICAL" && meta.layoutWrap !== "WRAP") {
+    meta.layout = "verticalStack";
+  } else if (meta.layoutMode === "HORIZONTAL" && meta.layoutWrap === "WRAP") {
+    meta.layout = "wrapFlow";
+  } else if (meta.layoutMode === "HORIZONTAL") {
+    meta.layout = "horizontalRow";
+  } else {
+    meta.layout = "wrapFlow";
+  }
+  return meta;
+}
+
+function findPaywallSegmentedControlRoot(sceneRoot) {
+  if (!sceneRoot) return null;
+  var exact = findNamedNodeDfs(sceneRoot, /^segmented\s*control$/i);
+  if (exact) return exact;
+  return findNamedNodeDfs(sceneRoot, /segmented(\s*control)?/i);
+}
+
+function collectNamedNodesDfs(root, nameRe, out, depth, maxDepth) {
+  if (!root || root.visible === false || depth > maxDepth) return;
+  var nm = String(root.name != null ? root.name : "").trim();
+  if (nameRe.test(nm)) out.push(root);
+  if ("children" in root) {
+    var ch = root.children;
+    var i;
+    for (i = 0; i < ch.length; i++) {
+      collectNamedNodesDfs(ch[i], nameRe, out, depth + 1, maxDepth);
+    }
+  }
+}
+
+function firstSolidFillsFromNode(nd) {
+  if (!nd) return null;
+  try {
+    if (!("fills" in nd) || nd.fills === figma.mixed || !nd.fills) return null;
+    var arr = serializePaintsArr(nd.fills, figma.mixed);
+    if (!arr || !arr.length) return null;
+    var i;
+    for (i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].type === "SOLID") return arr;
+    }
+    return arr;
+  } catch (eF) {
+    return null;
+  }
+}
+
+function extractPaywallSegmentedControlSpecs(screenRoot, slug) {
+  var base = {
+    found: false,
+    slug: slug,
+    trackFills: [],
+    pillFills: [],
+    normalTextFills: [],
+    selectedTextFills: [],
+  };
+  if (!isPaywallLikeSlug(slug)) {
+    base.reason = "notPaywallLike";
+    return base;
+  }
+  if (!screenRoot) {
+    base.reason = "screenNotFound";
+    return base;
+  }
+
+  var root = findPaywallSegmentedControlRoot(screenRoot);
+  if (!root) {
+    base.reason = "segmentedControlNotFound";
+    return base;
+  }
+  base.figmaNodeId = root.id;
+  base.figmaName = typeof root.name === "string" ? root.name : "";
+
+  var trackNd = findNamedNodeDfs(root, /^bottom$/i);
+  if (!trackNd || !nodeHasVisibleFills(trackNd)) {
+    trackNd = null;
+    var filledHosts = [];
+    collectNamedNodesDfs(root, /^(bottom|track|background|bg)$/i, filledHosts, 0, 6);
+    var hi;
+    for (hi = 0; hi < filledHosts.length; hi++) {
+      if (nodeHasVisibleFills(filledHosts[hi])) {
+        trackNd = filledHosts[hi];
+        break;
+      }
+    }
+  }
+  if (!trackNd) {
+    var anyFilled = [];
+    function walkFilled(nd, depth) {
+      if (!nd || nd.visible === false || depth > 5) return;
+      var nm = String(nd.name != null ? nd.name : "").trim();
+      if (
+        !/^segment$/i.test(nm) &&
+        !/^tag$/i.test(nm) &&
+        nodeHasVisibleFills(nd) &&
+        nd !== root
+      ) {
+        anyFilled.push(nd);
+      }
+      if ("children" in nd) {
+        var ch = nd.children;
+        var j;
+        for (j = 0; j < ch.length; j++) walkFilled(ch[j], depth + 1);
+      }
+    }
+    walkFilled(root, 0);
+    sortNodesByY(anyFilled);
+    if (anyFilled.length) {
+      anyFilled.sort(function (a, b) {
+        var sa = readDiscoverNodeArea(a);
+        var sb = readDiscoverNodeArea(b);
+        return sb - sa;
+      });
+      trackNd = anyFilled[0];
+    }
+  }
+
+  var segments = [];
+  collectNamedNodesDfs(root, /^segment$/i, segments, 0, 8);
+  sortNodesByY(segments);
+  var activeSeg = null;
+  var inactiveSeg = null;
+  var si;
+  for (si = 0; si < segments.length; si++) {
+    if (nodeHasVisibleFills(segments[si])) {
+      if (!activeSeg) activeSeg = segments[si];
+    } else if (!inactiveSeg) {
+      inactiveSeg = segments[si];
+    }
+  }
+  if (!activeSeg && segments.length) activeSeg = segments[0];
+  if (!inactiveSeg && segments.length > 1) inactiveSeg = segments[1];
+
+  var trackFills = firstSolidFillsFromNode(trackNd);
+  var pillFills = firstSolidFillsFromNode(activeSeg);
+  if (trackFills) base.trackFills = trackFills;
+  if (pillFills) base.pillFills = pillFills;
+
+  var selectedTextNd = paywallTextInHost(activeSeg);
+  var normalTextNd = paywallTextInHost(inactiveSeg);
+  try {
+    if (selectedTextNd && "fills" in selectedTextNd)
+      base.selectedTextFills = serializePaintsArr(
+        selectedTextNd.fills,
+        figma.mixed
+      ) || [];
+  } catch (eSt) {}
+  try {
+    if (normalTextNd && "fills" in normalTextNd)
+      base.normalTextFills = serializePaintsArr(
+        normalTextNd.fills,
+        figma.mixed
+      ) || [];
+  } catch (eNt) {}
+
+  if (trackNd) {
+    var cr = readCornerRadiiNode(trackNd);
+    if (cr.cornerRadius != null) base.cornerRadius = cr.cornerRadius;
+    var sz = readLayoutSizeNode(trackNd);
+    if (sz.width != null) base.trackWidth = sz.width;
+    if (sz.height != null) base.trackHeight = sz.height;
+  }
+  if (activeSeg) {
+    var crP = readCornerRadiiNode(activeSeg);
+    if (crP.cornerRadius != null) base.pillCornerRadius = crP.cornerRadius;
+  }
+
+  base.found =
+    (base.trackFills && base.trackFills.length > 0) ||
+    (base.pillFills && base.pillFills.length > 0);
+  if (!base.found) base.reason = "segmentFillsNotResolved";
+  return base;
+}
+
+function extractPaywallChipSpecs(screenRoot, slug) {
+  var base = {
+    found: false,
+    slug: slug,
+    chips: [],
+    layout: "verticalStack",
+    layoutMeta: null,
+  };
+  if (!isPaywallLikeSlug(slug)) {
+    base.reason = "notPaywallLike";
+    return base;
+  }
+  if (!screenRoot) {
+    base.reason = "screenNotFound";
+    return base;
+  }
+  var layoutRoots = paywallSceneLayoutRoots(screenRoot);
+  var cells = gatherPaywallCellsSorted(screenRoot);
+  var layoutInfo = inferPaywallChipsLayout(layoutRoots.featuresRoot, cells);
+  base.layout = layoutInfo.layout;
+  base.layoutMeta = layoutInfo;
+  if (!cells.length) {
+    base.reason = "cellsNotFound";
+    return base;
+  }
+  var fixedLow = ROLLUP_FIXED_SUBTITLE.toLowerCase();
+  var chips = [];
+  var cx;
+  for (cx = 0; cx < cells.length; cx++) {
+    var cel = cells[cx];
+    var txt = paywallTextFromCell(cel);
+    if (!txt || txt.toLowerCase() === fixedLow) continue;
+    var capsuleStyle = serializePaywallCapsuleStyle(cel);
+    if (!capsuleStyle) continue;
+    var item = {
+      text: txt,
+      cellNodeId: cel.id,
+      cellNodeName: typeof cel.name === "string" ? cel.name : "",
+      textNodeId: capsuleStyle.textNodeId,
+      capsuleNodeId: capsuleStyle.capsuleNodeId,
+      capsuleNodeName: capsuleStyle.capsuleNodeName,
+      capsuleFills: capsuleStyle.capsuleFills,
+      textFills: capsuleStyle.textFills,
+      width: capsuleStyle.width,
+      height: capsuleStyle.height,
+    };
+    if (capsuleStyle.capsuleStrokes) item.capsuleStrokes = capsuleStyle.capsuleStrokes;
+    if (capsuleStyle.strokeWeight != null) item.strokeWeight = capsuleStyle.strokeWeight;
+    if (capsuleStyle.cornerRadius != null) item.cornerRadius = capsuleStyle.cornerRadius;
+    chips.push(item);
+  }
+  base.found = chips.length > 0;
+  base.chips = chips.slice(0, 72);
+  if (!base.found) base.reason = "chipStylesNotResolved";
+  return base;
+}
+
 function extractScreenCopy(sceneRoot, slug) {
   var headlines = [];
   var subtitles = [];
@@ -1006,45 +1959,6 @@ function extractScreenCopy(sceneRoot, slug) {
 
   var paywallLike = isPaywallLikeSlug(slug);
 
-  function findNamedNodeDfs(root, nameRe) {
-    if (!root || root.visible === false) return null;
-    var nm = String(root.name != null ? root.name : "").trim();
-    if (nameRe.test(nm)) return root;
-    if ("children" in root) {
-      var ch = root.children;
-      var i;
-      for (i = 0; i < ch.length; i++) {
-        var h = findNamedNodeDfs(ch[i], nameRe);
-        if (h) return h;
-      }
-    }
-    return null;
-  }
-
-  function collectTextNamedSorted(root, nameRe, out) {
-    if (!root || root.visible === false) return;
-    if (root.type === "TEXT" && typeof root.characters === "string") {
-      var nm = String(root.name != null ? root.name : "").trim();
-      if (nameRe.test(nm)) out.push(root);
-    }
-    if ("children" in root) {
-      var cc = root.children;
-      var j;
-      for (j = 0; j < cc.length; j++) collectTextNamedSorted(cc[j], nameRe, out);
-    }
-  }
-
-  function sortTextsByY(list) {
-    list.sort(function (a, b) {
-      var ya = bboxCyCenter(a);
-      var yb = bboxCyCenter(b);
-      if (ya != null && yb != null && ya !== yb) return ya - yb;
-      if (ya != null && yb == null) return -1;
-      if (ya == null && yb != null) return 1;
-      return 0;
-    });
-  }
-
   function textFromNd(tn) {
     if (!tn || tn.type !== "TEXT" || typeof tn.characters !== "string")
       return "";
@@ -1052,57 +1966,55 @@ function extractScreenCopy(sceneRoot, slug) {
   }
 
   function isStrictDescendantOf(ancestor, node) {
-    if (!ancestor || !node) return false;
-    var px = node.parent;
-    var guard = 0;
-    while (px && guard < 200) {
-      if (px === ancestor) return true;
-      try {
-        px = px.parent;
-      } catch (eA) {
-        break;
-      }
-      guard++;
-    }
-    return false;
+    return isStrictDescendantOfNode(ancestor, node);
   }
 
   function findPaywallSubtitleDescription(contentNd, headerCtNd) {
-    if (!contentNd) return null;
-    var f1 = findNamedNodeDfs(contentNd, /^frame\s*1$/i);
-    if (f1) {
-      var inFr = [];
-      collectTextNamedSorted(f1, /^description$/i, inFr);
-      sortTextsByY(inFr);
-      if (inFr.length) return inFr[0];
+    if (contentNd) {
+      var f1 = findNamedNodeDfs(contentNd, /^frame\s*1$/i);
+      if (f1) {
+        var inFr = [];
+        collectTextNamedSorted(f1, /^description$/i, inFr);
+        sortNodesByY(inFr);
+        var fi;
+        for (fi = 0; fi < inFr.length; fi++) {
+          if (!isDescendantOfPaywallCell(inFr[fi])) return inFr[fi];
+        }
+      }
     }
+    if (headerCtNd) {
+      var inHdr = [];
+      collectTextNamedSorted(headerCtNd, /^description$/i, inHdr);
+      sortNodesByY(inHdr);
+      var hi;
+      for (hi = 0; hi < inHdr.length; hi++) {
+        if (!isDescendantOfPaywallCell(inHdr[hi])) return inHdr[hi];
+      }
+    }
+    if (!contentNd) return null;
     var allD = [];
     collectTextNamedSorted(contentNd, /^description$/i, allD);
-    sortTextsByY(allD);
+    sortNodesByY(allD);
     var k;
     for (k = 0; k < allD.length; k++) {
       if (headerCtNd && isStrictDescendantOf(headerCtNd, allD[k])) continue;
+      if (isDescendantOfPaywallCell(allD[k])) continue;
       return allD[k];
     }
     return null;
   }
 
-  var reContent = /^content$/i;
-  var reHeaderCt = /^header\s*container$/i;
-  var reHeader = /^header$/i;
-  var reDescription = /^description$/i;
+  var layout = paywallSceneLayoutRoots(sceneRoot);
+  var contentRoot = layout.contentRoot;
+  var searchRoot = layout.searchRoot;
+  var headerCt = layout.headerCt;
 
-  var contentRoot = findNamedNodeDfs(sceneRoot, reContent);
-  var searchRoot = contentRoot || sceneRoot;
-  var headerCt = contentRoot
-    ? findNamedNodeDfs(contentRoot, reHeaderCt)
-    : null;
-  if (!headerCt) headerCt = findNamedNodeDfs(sceneRoot, reHeaderCt);
+  var reHeader = /^header$/i;
 
   var headerTexts = [];
   if (headerCt) {
     collectTextNamedSorted(headerCt, reHeader, headerTexts);
-    sortTextsByY(headerTexts);
+    sortNodesByY(headerTexts);
   }
   if (headerTexts.length) {
     var hi;
@@ -1114,70 +2026,10 @@ function extractScreenCopy(sceneRoot, slug) {
 
   if (paywallLike) {
     var fixedChipSkip = ROLLUP_FIXED_SUBTITLE.toLowerCase();
-
-    function nodeIsCell(nd) {
-      if (!nd || nd.visible === false) return false;
-      var tp = nd.type;
-      if (tp !== "INSTANCE" && tp !== "COMPONENT") return false;
-      if (/^cell$/i.test(String(nd.name != null ? nd.name : "").trim()))
-        return true;
-      try {
-        if (tp === "INSTANCE" && nd.mainComponent) {
-          var mnm = nd.mainComponent.name;
-          if (typeof mnm === "string" && /^cell$/i.test(mnm.trim())) return true;
-        }
-      } catch (eCl) {}
-      return false;
-    }
-
-    function dfsFirstTextCell(node, mxDepth, dd) {
-      var dpd = dd != null ? dd : 0;
-      if (!node || node.visible === false) return null;
-      if (node.type === "TEXT") return node;
-      if (mxDepth != null && dpd >= mxDepth) return null;
-      if (!("children" in node)) return null;
-      var ch = node.children;
-      var q;
-      for (q = 0; q < ch.length; q++) {
-        var ht = dfsFirstTextCell(ch[q], mxDepth, dpd + 1);
-        if (ht) return ht;
-      }
-      return null;
-    }
-
-    function textFromCellNd(cel) {
-      var descIn = [];
-      collectTextNamedSorted(cel, reDescription, descIn);
-      if (descIn.length) {
-        sortTextsByY(descIn);
-        return textFromNd(descIn[0]);
-      }
-      var ft = dfsFirstTextCell(cel, 28, 0);
-      return ft ? textFromNd(ft) : "";
-    }
-
-    var cellsAcc = [];
-    function gatherCells(nd) {
-      if (!nd || nd.visible === false) return;
-      if (nodeIsCell(nd)) cellsAcc.push(nd);
-      if ("children" in nd) {
-        var gc = nd.children;
-        var g;
-        for (g = 0; g < gc.length; g++) gatherCells(gc[g]);
-      }
-    }
-    gatherCells(headerCt || sceneRoot);
-    cellsAcc.sort(function (a, b) {
-      var ac = bboxCyCenter(a);
-      var bc = bboxCyCenter(b);
-      if (ac != null && bc != null && ac !== bc) return ac - bc;
-      if (ac != null && bc == null) return -1;
-      if (ac == null && bc != null) return 1;
-      return 0;
-    });
+    var cellsAcc = gatherPaywallCellsSorted(sceneRoot);
     var cx;
     for (cx = 0; cx < cellsAcc.length; cx++) {
-      var cs = textFromCellNd(cellsAcc[cx]);
+      var cs = paywallTextFromCell(cellsAcc[cx]);
       if (!cs) continue;
       if (normalizeScreenCopyText(cs).toLowerCase() === fixedChipSkip) continue;
       pushSeen(chips, seenC, cs);
@@ -1188,8 +2040,8 @@ function extractScreenCopy(sceneRoot, slug) {
     if (subPay) pushSeen(subtitles, seenS, subPay);
   } else {
     var descOb = [];
-    if (headerCt) collectTextNamedSorted(headerCt, reDescription, descOb);
-    sortTextsByY(descOb);
+    if (headerCt) collectTextNamedSorted(headerCt, /^description$/i, descOb);
+    sortNodesByY(descOb);
     if (descOb.length) {
       var ds = textFromNd(descOb[0]);
       if (ds) pushSeen(subtitles, seenS, ds);
@@ -1353,42 +2205,6 @@ function findContinueTextDfs(root, out) {
   }
 }
 
-function readCornerRadiiNode(node) {
-  var o = {};
-  if (!node) return o;
-  try {
-    if ("cornerRadius" in node && typeof node.cornerRadius === "number")
-      o.cornerRadius = node.cornerRadius;
-    if ("topLeftRadius" in node && typeof node.topLeftRadius === "number")
-      o.topLeftRadius = node.topLeftRadius;
-    if ("topRightRadius" in node && typeof node.topRightRadius === "number")
-      o.topRightRadius = node.topRightRadius;
-    if ("bottomLeftRadius" in node && typeof node.bottomLeftRadius === "number")
-      o.bottomLeftRadius = node.bottomLeftRadius;
-    if ("bottomRightRadius" in node && typeof node.bottomRightRadius === "number")
-      o.bottomRightRadius = node.bottomRightRadius;
-  } catch (eCr) {}
-  return o;
-}
-
-function readLayoutSizeNode(node) {
-  var w = null;
-  var h = null;
-  try {
-    if ("width" in node && typeof node.width === "number") w = node.width;
-    if ("height" in node && typeof node.height === "number") h = node.height;
-  } catch (eSz) {}
-  if (w != null && h != null) return { width: w, height: h };
-  try {
-    if ("absoluteBoundingBox" in node && node.absoluteBoundingBox) {
-      var b = node.absoluteBoundingBox;
-      if (typeof b.width === "number" && typeof b.height === "number")
-        return { width: b.width, height: b.height };
-    }
-  } catch (eB) {}
-  return { width: w, height: h };
-}
-
 function extractContinueButton012Spec(screenRoot) {
   var base = {
     found: false,
@@ -1461,6 +2277,26 @@ function buildMainFlowScreensExport(mainPage) {
       slug: SLOT.ob1.slug,
       reason: "noMainPage",
     },
+    paywallChipStyles: {
+      found: false,
+      slug: SLOT.paywall.slug,
+      chips: [],
+      layout: "verticalStack",
+      reason: "noMainPage",
+    },
+    paywallProductCardStyles: {
+      found: false,
+      slug: SLOT.paywall.slug,
+      cards: [],
+      reason: "noMainPage",
+    },
+    paywallSegmentStyles: {
+      found: false,
+      slug: SLOT.paywall.slug,
+      trackFills: [],
+      pillFills: [],
+      reason: "noMainPage",
+    },
   };
   if (!mainPage) {
     var siAll;
@@ -1486,6 +2322,18 @@ function buildMainFlowScreensExport(mainPage) {
         ? cfg.schemaVersion
         : cfg.version;
     var scrCopy = extractScreenCopy(matched, cfg.slug);
+    var chipStyles = isPaywallLikeSlug(cfg.slug)
+      ? extractPaywallChipSpecs(matched, cfg.slug)
+      : null;
+    var productCardStyles = isPaywallLikeSlug(cfg.slug)
+      ? extractPaywallProductCardSpecs(matched, cfg.slug)
+      : null;
+    var segmentStyles = isPaywallLikeSlug(cfg.slug)
+      ? extractPaywallSegmentedControlSpecs(matched, cfg.slug)
+      : null;
+    var footerViewOrder = isPaywallLikeSlug(cfg.slug)
+      ? extractPaywallFooterViewOrder(matched)
+      : null;
     out.mainScreensCopy.push({
       slotKey: cfg.slotKey,
       slug: cfg.slug,
@@ -1496,6 +2344,10 @@ function buildMainFlowScreensExport(mainPage) {
       [COPY.headline]: scrCopy[COPY.headline].slice(),
       [COPY.subtitle]: scrCopy[COPY.subtitle].slice(),
       [COPY.chip]: scrCopy[COPY.chip].slice(),
+      chipStyles: chipStyles,
+      productCardStyles: productCardStyles,
+      segmentStyles: segmentStyles,
+      footerViewOrder: footerViewOrder,
     });
     out.mainScreens.push({
       slotKey: cfg.slotKey,
@@ -1505,6 +2357,10 @@ function buildMainFlowScreensExport(mainPage) {
       figmaNodeId: matched.id,
       figmaName: matched.name,
       screenCopy: scrCopy,
+      chipStyles: chipStyles,
+      productCardStyles: productCardStyles,
+      segmentStyles: segmentStyles,
+      footerViewOrder: footerViewOrder,
       tree: serializeNodeTree(matched, 0),
       rasterPng: {
         stem: cfg.pngStem,
@@ -1520,6 +2376,18 @@ function buildMainFlowScreensExport(mainPage) {
   }
   out.continueButton012 = extractContinueButton012Spec(
     bySlug[SLOT.ob1.slug]
+  );
+  out.paywallChipStyles = extractPaywallChipSpecs(
+    bySlug[SLOT.paywall.slug],
+    SLOT.paywall.slug
+  );
+  out.paywallProductCardStyles = extractPaywallProductCardSpecs(
+    bySlug[SLOT.paywall.slug],
+    SLOT.paywall.slug
+  );
+  out.paywallSegmentStyles = extractPaywallSegmentedControlSpecs(
+    bySlug[SLOT.paywall.slug],
+    SLOT.paywall.slug
   );
   return out;
 }
@@ -1549,7 +2417,8 @@ function findAppIconWithoutAlphaLayer(mainPage) {
     var hitExact = nm === exactNm;
     var hitLoose =
       nm.indexOf("appicon") !== -1 && nm.indexOf("withoutalpha") !== -1;
-    if ((hitExact || hitLoose) && exportableAppIconTypes(n)) {
+    var hitAppIcon = nm === normalize("app icon");
+    if ((hitExact || hitLoose || hitAppIcon) && exportableAppIconTypes(n)) {
       var w = "width" in n ? n.width : 0;
       var h = "height" in n ? n.height : 0;
       var ar =
@@ -1609,6 +2478,9 @@ figma.ui.onmessage = function (msg) {
           mainScreensCopy: flowExport.mainScreensCopy,
           strings: rollupStringsFromMainScreensCopy(flowExport.mainScreensCopy),
           continueButton012: flowExport.continueButton012,
+          paywallChipStyles: flowExport.paywallChipStyles,
+          paywallProductCardStyles: flowExport.paywallProductCardStyles,
+          paywallSegmentStyles: flowExport.paywallSegmentStyles,
           mainScreens: flowExport.mainScreens,
           mainScreensMissingSlugs: flowExport.mainScreensMissingSlugs.slice(),
           appIcon: appIconRaster
